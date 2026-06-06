@@ -7,7 +7,7 @@
 
 Official repository for **SharedNoise**, a Pearl L2 (interventional) causal diagnostic that measures weight-sharing utilization through parameter-level noise injection.
 
-> **Paper**: [arXiv link TBD] | [中文版](paper_zh.pdf)
+> **Paper**: [arXiv link TBD] | [中文版](paper_zh.pdf) | [代码](https://github.com/wakeupr41n/sharednoise)
 
 ## Overview
 
