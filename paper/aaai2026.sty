@@ -1,0 +1,97 @@
+% Minimal AAAI 2026 style file
+% Full version at: https://aaai.org/authorkit26/
+
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{aaai2026}[2025 AAAI Press style file]
+
+% Submission mode (anonymous) vs camera-ready
+\newif\if@aaai@submission\@aaai@submissionfalse
+\DeclareOption{submission}{\@aaai@submissiontrue}
+\ProcessOptions\relax
+
+% Page layout - US Letter, two-column
+\setlength{\paperwidth}{8.5in}
+\setlength{\paperheight}{11in}
+\setlength{\textwidth}{7.0in}
+\setlength{\textheight}{9.0in}
+\setlength{\columnsep}{0.375in}
+\setlength{\columnwidth}{3.3in}
+\setlength{\topmargin}{-0.25in}
+\setlength{\oddsidemargin}{-0.25in}
+\setlength{\evensidemargin}{-0.25in}
+\setlength{\headheight}{0pt}
+\setlength{\headsep}{0pt}
+
+% Title formatting
+\def\@maketitle{%
+  \newpage
+  \begin{center}%
+    \let \footnote \thanks
+    {\Large\bfseries \@title \par}%
+    \vskip 1.5em%
+    \if@aaai@submission
+      {\large \textbf{Anonymous Submission}\par}%
+    \else
+      {\large \@author \par}%
+    \fi
+    \vskip 1em%
+  \end{center}%
+  \par
+  \vskip 0.5em}
+
+% Section formatting
+\renewcommand\section{\@startsection{section}{1}{\z@}%
+  {-2.0ex \@plus -0.5ex \@minus -0.2ex}%
+  {1.0ex \@plus 0.2ex}%
+  {\normalfont\fontsize{11}{13}\bfseries\selectfont}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}%
+  {-1.5ex \@plus -0.5ex \@minus -0.2ex}%
+  {0.5ex \@plus 0.2ex}%
+  {\normalfont\fontsize{10}{12}\bfseries\selectfont}}
+\renewcommand\subsubsection{\@startsection{subsubsection}{3}{\z@}%
+  {-1.0ex \@plus -0.5ex \@minus -0.2ex}%
+  {0.3ex \@plus 0.2ex}%
+  {\normalfont\fontsize{10}{12}\itshape\selectfont}}
+
+% Abstract
+\renewenvironment{abstract}{%
+  \small
+  \begin{center}\bfseries Abstract\end{center}
+  \list{}{\leftmargin 0.25in \rightmargin\leftmargin}\item\relax
+}{\endlist}
+
+% Bibliography
+\def\thebibliography#1{%
+  \section*{References}
+  \list{}{\labelwidth 0pt \leftmargin 1.5em \itemindent -1.5em}
+  \def\newblock{\hskip .11em plus .33em minus .07em}
+  \sloppy\clubpenalty4000\widowpenalty4000
+  \sfcode`\.=1000\relax}
+\let\endthebibliography=\endlist
+
+% Float parameters
+\setcounter{topnumber}{2}
+\def\topfraction{.9}
+\setcounter{bottomnumber}{1}
+\def\bottomfraction{.5}
+\setcounter{totalnumber}{3}
+\def\textfraction{.1}
+\def\floatpagefraction{.5}
+\setcounter{dbltopnumber}{2}
+\def\dbltopfraction{.9}
+\def\dblfloatpagefraction{.5}
+
+% No page numbers in submission
+\if@aaai@submission
+  \pagestyle{empty}
+\else
+  \pagestyle{plain}
+\fi
+
+% Footnote without marker for copyright
+\newcommand\blfootnote[1]{%
+  \begingroup
+  \renewcommand\thefootnote{}\footnote{#1}%
+  \addtocounter{footnote}{-1}%
+  \endgroup
+}

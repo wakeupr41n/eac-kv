@@ -1,0 +1,77 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# Results (generated files)
+results/*.json
+results/*.csv
+
+# Checkpoints and models
+ckpt/
+models/
+*.pt
+*.pth
+*.bin
+*.safetensors
+
+# Logs
+logs/
+*.log
+
+# Data (large files)
+data/*.npy
+data/*.parquet
+data/*.jsonl
+data/cache/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Playwright MCP
+.playwright-mcp/
+
+# HuggingFace
+cache/
+hf_home/
+
+# Conda
+.pixi/
+
+# Docker
+.docker/
+
+# Paper build artifacts
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.blg
+paper/*.bbl
+
+# Misc
+*.tar.gz
+*.zip
+wandb/

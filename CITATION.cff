@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use SharedNoise in your research, please cite the following paper."
+title: "SharedNoise: A Parameter-Level Causal Diagnostic for Weight-Sharing Utilization"
+authors:
+  - family-names: Anonymous
+type: conference
+conference: AAAI Conference on Artificial Intelligence
+year: 2027
+repository-code: "https://github.com/anonymous/sharednoise"
+license: MIT
+keywords:
+  - weight sharing
+  - causal diagnosis
+  - mechanistic interpretability
+  - grouped-query attention
+  - parameter-level intervention

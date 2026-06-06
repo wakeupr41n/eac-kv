@@ -1,0 +1,361 @@
+\documentclass[letterpaper]{article}
+\usepackage[submission]{aaai2026}
+\usepackage{times}
+\usepackage{helvet}
+\usepackage{courier}
+\usepackage[hyphens]{url}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage[numbers]{natbib}
+\usepackage{caption}
+\urlstyle{rm}
+\def\UrlFont{\rm}
+\frenchspacing
+\setlength{\pdfpagewidth}{8.5in}
+\setlength{\pdfpageheight}{11in}
+
+\title{SharedNoise: A Parameter-Level Causal Diagnostic \\for Weight-Sharing Utilization}
+
+\author{Anonymous Submission}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Grouped-query attention (GQA) shares key-value projections across multiple query heads and is standard in every major language model released since 2024---yet no existing method can check whether trained models actually \textit{use} their shared parameters. We introduce \textsc{SharedNoise}, a diagnostic grounded in Pearl's L2 (interventional) causal hierarchy that operates at the parameter level: by injecting identical versus independent Gaussian noise into shared weights and measuring the differential effect on representations, \textsc{SharedNoise} isolates the causal contribution of weight sharing. We validate the method across 15 controlled architectures, where it consistently detects weight-sharing structure with substantially higher sensitivity than gradient cosine similarity and linear CKA. Applying \textsc{SharedNoise} to five production LLMs reveals that GQA creates markedly stronger KV coupling than MHA---a signal that representational similarity methods cannot distinguish. At the per-layer level, \textsc{SharedNoise} and CKA are anti-correlated, confirming that parameter-level intervention captures information fundamentally invisible to existing tools. Finally, training GQA models from scratch shows that functional KV coupling does not emerge at small scale, while production models exhibit clear GQA utilization, demonstrating that functional weight-sharing is a scaling phenomenon rather than an architectural inevitability.
+\end{abstract}
+
+\section{Introduction}
+
+Modern language models share parameters pervasively. Grouped-query attention (GQA)~\cite{ainslie2023gqa} reduces KV-cache memory by sharing key-value projections across multiple query heads; every major model released since 2024 uses it. Cross-layer parameter reuse~\cite{lan2020albert} drastically reduces parameter counts, and input-output embedding tying is near-universal in GPT and LLaMA families. These design choices raise a fundamental question: do trained models actually \textit{use} their shared parameters, or is the sharing merely architectural overhead?
+
+Answering this question matters. The field is investing enormous effort in designing new sharing schemes: cost-optimal GQA~\cite{chen2025costoptimal}, mixSGA~\cite{song2025mixsga}, quality-aware GQA~\cite{li2024qcqa}, and cross-layer KV sharing in Gemma~4. Yet no diagnostic evaluates whether existing deployments benefit from their sharing choices. If models do not functionally exploit shared parameters, those parameters represent wasted capacity with hardware and inference cost implications.
+
+Why can't existing tools answer this question? Because they measure the wrong thing. Linear CKA~\cite{kornblith2019similarity} and PWCCA~\cite{morcos2018insights} measure representational similarity, but two layers can produce similar outputs because they share parameters, because they process adjacent tokens, or simply because training converged that way. These methods tell us \textit{that} representations are similar, not \textit{why}. Gradient cosine similarity (GCS) propagates signals through residual connections, creating spurious correlations between unrelated layers. Activation patching~\cite{zhang2024activationpatching, meng2022locating} operates on hidden states and cannot isolate parameter-level coupling.
+
+To determine whether a model \textit{causally depends} on shared parameters, we must intervene on those parameters directly; observing representations is not enough. This insight places our work in Pearl's L2 (interventional) causal hierarchy~\cite{pearl2009causality}, above the L1 (observational) level where all existing similarity tools operate. We introduce \textsc{SharedNoise}: inject identical versus independent Gaussian noise into shared weights and measure the differential effect on representations. If the model truly relies on parameter sharing, breaking the sharing symmetry (independent noise) should perturb representations more than preserving it (shared noise). The metric $d_{\text{diff}} = \Delta_{\text{independent}} - \Delta_{\text{shared}}$ isolates this causal signal.
+
+We make three contributions:
+\begin{enumerate}
+    \item \textbf{A parameter-level causal diagnostic} that detects weight-sharing structure across 15 architectures with 2.7--6.0$\times$ higher sensitivity than GCS and 2.5--7.1$\times$ higher than linear CKA (Section~\ref{sec:a1}).
+    \item \textbf{The first measurement of GQA functional utilization} in five production LLMs (0.5--8B parameters), revealing 3.36$\times$ stronger KV coupling in GQA versus MHA, a signal CKA cannot distinguish (Section~\ref{sec:a2}).
+    \item \textbf{Evidence that GQA utilization is emergent at scale}: small models trained from scratch show no GQA advantage (0.99--1.11$\times$) regardless of hyperparameter tuning, while production models show 3.36$\times$. Functional weight-sharing is not an architectural inevitability; it must be earned through scale (Sections~\ref{sec:d1}--\ref{sec:d2}).
+\end{enumerate}
+
+\section{Related Work}
+
+\subsection{Weight Sharing in Transformers}
+GQA~\cite{ainslie2023gqa} shares KV projections across query heads, reducing KV-cache memory. Recent work explores optimal ratios~\cite{chen2025costoptimal}, dynamic routing~\cite{song2025mixsga}, and cross-layer KV reuse~\cite{gemma4}. Cross-layer sharing~\cite{lan2020albert, dehghani2019universal} reuses entire blocks, and embedding tying~\cite{press2017using} shares input-output embeddings. Evaluation in all cases focuses on downstream performance and efficiency, without asking whether the trained model functionally utilizes shared parameters.
+
+\subsection{Representational Similarity}
+Linear CKA~\cite{kornblith2019similarity} measures representational similarity via HSIC on kernel matrices and is widely used to compare layer representations. PWCCA~\cite{morcos2018insights} weights canonical correlation by projection importance. Both have known limitations: biased CKA overestimates similarity in high-dimensional regimes~\cite{murphy2024correcting}, and finite neuron sampling introduces underestimation~\cite{kang2025spectral}. Critically, neither can distinguish similarity caused by weight sharing from similarity caused by correlated inputs or convergent training dynamics.
+
+\subsection{Causal Methods}
+Activation patching~\cite{zhang2024activationpatching, meng2022locating, vig2020causal} and path patching~\cite{wang2023interpretability} operate at the activation level and cannot isolate whether representational similarity is caused by shared parameters. Our work introduces parameter-level intervention as a complementary analysis level.
+
+\section{SharedNoise: Parameter-Level Causal Diagnosis}
+
+\subsection{The Core Idea: Intervention at the Parameter Level}
+
+The diagnostic question ``does this model use its shared parameters?'' demands intervention, not observation. Pearl's causal hierarchy~\cite{pearl2009causality} clarifies why: L1 (observational) asks $P(Y|X)$, where CKA, PWCCA, and GCS operate; L2 (interventional) asks $P(Y|\text{do}(X{=}x))$, where \textsc{SharedNoise} operates by perturbing parameters and measuring downstream effects. No existing weight-sharing diagnostic performs parameter-level intervention.
+
+Why must the perturbation be at the parameter level rather than the activation level? When noise is injected into hidden states, LayerNorm normalizes it and residual connections provide alternative signal paths, both attenuating the intervention. Parameter-level perturbation propagates naturally through the entire forward pass, producing effects proportional to the model's functional dependence on the perturbed weights.
+
+\subsection{The $d_{\text{diff}}$ Metric for GQA Diagnosis}
+
+The central question of this paper is whether GQA's shared KV heads are functionally utilized. We answer it by contrasting two perturbation types:
+
+\begin{enumerate}
+    \item \textbf{Shared noise} ($\Delta_s$): Inject the \textit{same} Gaussian noise $\varepsilon \sim \mathcal{N}(0, \sigma^2 I)$ into all rows of $W_k$ and $W_v$, then measure the mean normalized representation change $\|h^{\varepsilon} - h^{\text{clean}}\|_2 / \|h^{\text{clean}}\|_2$ across all layers.
+    \item \textbf{Independent noise} ($\Delta_i$): For each KV head group $g$, inject \textit{different} noise $\varepsilon_g$ into only that group's rows of $W_k$ and $W_v$. Average the resulting change across all groups.
+\end{enumerate}
+
+The key metric is:
+\begin{equation}
+d_{\text{diff}} = \Delta_i - \Delta_s
+\end{equation}
+
+If KV heads are functionally shared, independent perturbations (which break the sharing symmetry within each group) produce larger representation changes than shared perturbations (which preserve it), yielding $d_{\text{diff}} > 0$. If sharing is merely architectural (the model treats KV heads independently despite sharing parameters), then $\Delta_i \approx \Delta_s$ and $d_{\text{diff}} \approx 0$. The per-layer utilization score $u_l = d_{\text{diff}} / \sigma$ normalizes by noise magnitude for cross-model comparability.
+
+\subsection{Block-Level Coupling for Cross-Layer Sharing}
+
+For the controlled validation (Section~\ref{sec:a1}), we also need to measure coupling between layers that share entire transformer blocks. Consider layers $i$ and $j$ sharing block parameters $\theta_g$. We perturb $\theta_g$ with noise $\varepsilon$ and measure the per-layer effect $\text{eff}(g, l)$ as the mean normalized $\Delta_l$ over $K=3$ seeds, yielding an $n_g \times n_l$ coupling matrix. Pairwise SN coupling between layers $i$ and $j$ is the geometric mean of their perturbation effects:
+
+\begin{equation}
+\text{SN}(i, j) = \begin{cases}
+\sqrt{\text{eff}(g, i) \cdot \text{eff}(g, j)} & \text{if } \text{block}(i) = \text{block}(j) = g \\
+\sqrt{\text{eff}(g_i, j) \cdot \text{eff}(g_j, i)} & \text{if } \text{block}(i) = g_i \neq g_j = \text{block}(j)
+\end{cases}
+\end{equation}
+
+The separation metric (Section~\ref{sec:a1}) then measures how strongly within-group SN differs from across-group SN. For GQA diagnosis (Sections~\ref{sec:a2}--\ref{sec:d2}), the $d_{\text{diff}}$ metric is the primary tool; block-level coupling serves only the controlled validation.
+
+\subsection{Relationship to Gradient-Based Methods}
+
+GCS measures $\cos(\nabla h_i, \nabla h_j)$, i.e., gradient alignment with respect to each layer's output. While gradients involve intervention on the loss (making GCS technically L2), residual connections propagate gradients across layers, creating spurious correlations between layers that share no parameters. SN avoids this by directly perturbing weights and measuring forward-pass effects, without backpropagation through residuals. Our experiments confirm GCS systematically underperforms SN (Section~\ref{sec:a1}).\footnote{Our CKA implementation uses the uncentered linear variant (K$^2$ averaged over batch) for computational efficiency. Centered HSIC-based CKA~\cite{kornblith2019similarity} may yield different absolute values but the same qualitative pattern, as CKA fundamentally measures representational similarity regardless of the kernel centering.}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig1_method.pdf}
+\caption{\textsc{SharedNoise} diagnostic pipeline. Gaussian noise is injected into shared weight blocks; per-layer representation changes are measured; the $d_{\text{diff}}$ metric isolates causal coupling attributable to weight sharing.}
+\label{fig:method}
+\end{figure}
+
+\section{Experiment A1: Controlled Validation}
+
+\label{sec:a1}
+
+We first validate that \textsc{SharedNoise} reliably detects weight-sharing structure where ground truth is known.
+
+\subsection{Setup}
+We train transformer models with contiguous weight sharing: $n_l$ layers are partitioned into $n_g$ groups, with layers in each group sharing the same transformer block (e.g., $n_l{=}12$, $n_g{=}3$: layers $\{0,1,2,3\}$ share block~0, $\{4,5,6,7\}$ share block~1, $\{8,9,10,11\}$ share block~2). We sweep $d \in \{256, 384, 512\}$, $n_l \in \{8, 12\}$, and $n_g \in \{2, 3, 4, 6\}$ ($n_l \bmod n_g = 0$). All models use head dimension 64, are trained on WikiText-2 for 3000 steps with AdamW (lr=$3{\times}10^{-4}$), and evaluated across 3 random seeds. \textsc{SharedNoise} uses $\sigma{=}0.05$ and 3 noise seeds.
+
+\subsection{Metrics}
+We compute pairwise SN, CKA, and GCS matrices. The separation metric measures how well each method distinguishes within-group pairs (layers sharing parameters) from across-group pairs:
+
+\begin{equation}
+\text{separation} = \text{mean}_{i,j: \text{block}(i)=\text{block}(j)} \; M_{ij} \;-\; \text{mean}_{i,j: \text{block}(i)\neq\text{block}(j)} \; M_{ij}
+\end{equation}
+
+Positive separation indicates correct identification of sharing structure. Significance is assessed via Welch's $t$-test across seeds.
+
+\subsection{Results}
+Full results are in Appendix~\ref{sec:appendix} (Table~\ref{tab:a1}). \textsc{SharedNoise} achieves positive separation in all 15 configurations, with SN/GCS ratios of 2.70--5.97$\times$ (mean 4.24$\times$). SN separation increases with model width ($r{=}0.87$), suggesting larger models develop stronger functional dependence on shared parameters. GCS is always positive (mean 0.357 vs.\ SN 1.521); the ``wrong sign'' phenomenon reported in prior work is specific to cyclic sharing. However, GCS is substantially weaker, consistent with residual connections diluting gradient signals. CKA (mean 0.363, range 0.318--0.413) shows little variation across configurations and cannot distinguish parameter-sharing from adjacency effects. All SN--GCS differences are significant at $p < 10^{-4}$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig2_a1_results.pdf}
+\caption{SN, GCS, and CKA separation scores across 15 controlled architectures grouped by model width $d$. SN uniformly exceeds both baselines (SN/GCS = 4.24$\times$ mean, 100\% of configurations).}
+\label{fig:a1}
+\end{figure}
+
+\section{Experiment A2: Production Model GQA Diagnosis}
+
+\label{sec:a2}
+
+Having validated \textsc{SharedNoise} in controlled settings, we apply it to answer the motivating question: do production GQA models actually utilize their shared KV heads?
+
+\subsection{Setup}
+We diagnose five models: GPT-2 (124M, MHA, 12 heads, 1:1), Qwen2.5-0.5B (GQA, 14 heads, 2 KV heads, 7:1), Qwen3-1.7B (GQA, 16 heads, 8 KV heads, 2:1), SmolLM3-3B (GQA, 16 heads, 4 KV heads, 4:1), and Qwen3-8B (GQA, 32 heads, 8 KV heads, 4:1). For each model, we compute per-layer KV perturbation sensitivity $u_l$ by injecting noise into $W_k$ and $W_v$ at each attention layer. We test $\sigma \in \{0.01, 0.05, 0.10\}$ and use 4 text passages ($\geq$128 tokens each). We also compute adjacent-layer CKA as an L1 baseline. Per our preregistered hypotheses, H1 predicts measurable GQA coupling ($|\bar{u}_l| > 0$), and H2 predicts CKA cannot distinguish GQA from MHA.
+
+\subsection{Results}
+
+\begin{table}[t]
+\centering
+\caption{Production model GQA diagnosis. SN $u_{\text{mean}}$ measures per-layer KV coupling sensitivity. CKA cannot distinguish GQA from MHA.}
+\label{tab:a2}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Model & Type & Ratio & Layers & $d$ & $|\bar{u}_l|$ & CKA & $|u_l|$ range \\
+\midrule
+GPT-2-124M     & MHA  & 1:1 & 12 & 768  & 0.88  & 0.825 & [0.30, 2.07] \\
+Qwen2.5-0.5B   & GQA  & 7:1 & 24 & 896  & 2.47  & 0.833 & [0.45, 9.06] \\
+Qwen3-1.7B     & GQA  & 2:1 & 28 & 2048 & 3.75  & 0.869 & [0.30, 11.50] \\
+SmolLM3-3B     & GQA  & 4:1 & 36 & 2048 & 2.80  & 0.894 & [1.22, 17.48] \\
+Qwen3-8B       & GQA  & 4:1 & 36 & 4096 & 2.83  & 0.895 & [0.57, 6.09] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:a2} reports results. Three findings stand out.
+
+\paragraph{GQA creates 3.36$\times$ stronger KV coupling.} The mean $|\bar{u}_l|$ across GQA models is $2.96 \pm 0.48$, compared to $0.88$ for the MHA baseline, a 3.36$\times$ ratio computed from mean absolute $u_l$ values. We do not report Cohen's $d$ because the MHA group contains only one model (GPT-2), making the pooled standard deviation unreliable.\footnote{With $n=1$ in the MHA group, the pooled standard deviation reduces to the within-GQA-group standard deviation, inflating the standardized effect size. Adding a second MHA model would enable valid effect size computation.} The highest-ratio model (Qwen2.5-0.5B, 7:1) shows $|\bar{u}_l| = 2.47$, while larger models cluster between 2.80 and 3.75, suggesting GQA utilization is not simply proportional to the sharing ratio.
+
+\paragraph{CKA cannot distinguish GQA from MHA.} Linear CKA values are nearly identical (GQA: $0.873 \pm 0.029$, MHA: $0.825$). CKA captures broad representational similarity but is blind to whether similarity is caused by shared parameters or convergent dynamics. SN isolates the parameter-sharing contribution.
+
+\paragraph{Per-layer GQA utilization varies dramatically.} Within individual models, the most-coupled layers show 8.4--24.2$\times$ higher $u_l$ than the least-coupled layers. For SmolLM3-3B, top-3 layers average $|u_l| = 10.37$ vs.\ bottom-3 $1.22$, an 8.5$\times$ difference. Deeper layers exhibit substantially stronger KV coupling. Across all models, $u_{\text{mean}}$ is stable under different $\sigma$ (mean relative change $<20\%$ for $\sigma \in \{0.01, 0.05, 0.10\}$).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig3_a2_gqa.pdf}
+\caption{GQA utilization in five production LLMs. (a) Mean per-layer SN utilization $|\bar{u}_l|$ with CKA values shown below each bar; the GQA/MHA ratio of 3.36$\times$ confirms H1. (b) Per-layer $u_l$ traces for all GQA models; highlighted points mark top-3 layers per model.}
+\label{fig:a2}
+\end{figure}
+
+\section{A3: GQA Utilization Analysis}
+
+\label{sec:a3}
+
+Having established that SharedNoise detects GQA coupling invisible to CKA, we address the central scaling question: does inadequate GQA utilization imply wasted parameters? We analyze (1) per-layer SN--CKA anti-correlation as evidence of a CKA blind spot, and (2) cross-model correlations between GQA utilization and model scale.
+
+\subsection{CKA Blind Spot Confirmed}
+For each model, we compute Spearman correlation between per-layer SN utilization ($u_l$) and adjacent-layer CKA.
+
+\begin{table}[t]
+\centering
+\caption{Per-layer SN-CKA correlation. Negative $\rho$ indicates SN and CKA capture complementary information.}
+\label{tab:a3}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Model & $\rho$(SN, CKA) & $p$ & $\rho$(SN, depth) & $p$ & Top/Bottom \\
+\midrule
+GPT-2-124M (MHA)   & $+0.07$ & 0.83 & $\mathbf{-0.80}$ & $0.002$ & 2.8$\times$ \\
+Qwen2.5-0.5B (GQA) & $\mathbf{-0.44}$ & 0.036 & $-0.16$ & 0.465 & 9.9$\times$ \\
+Qwen3-1.7B (GQA)   & $\mathbf{-0.87}$ & $<0.001$ & $\mathbf{+0.52}$ & 0.005 & 24.2$\times$ \\
+SmolLM3-3B (GQA)   & $\mathbf{-0.50}$ & 0.002 & $\mathbf{+0.31}$ & 0.068 & 8.5$\times$ \\
+Qwen3-8B (GQA)     & $\mathbf{-0.90}$ & $<0.001$ & $+0.31$ & 0.066 & 8.4$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+In all four GQA models, SN and CKA are significantly \textit{negatively} correlated ($\rho = -0.44$ to $-0.90$, mean $-0.68 \pm 0.24$, all $p < 0.05$). Where CKA is low (indicating representational divergence), SN is high, indicating strong functional dependence on shared KV parameters. This anti-correlation directly confirms that parameter-level intervention captures information fundamentally invisible to representational similarity. GPT-2 (MHA) shows no significant correlation ($\rho = +0.07$, $p = 0.83$).
+
+Layer depth patterns diverge between GQA and MHA. In three of four GQA models, SN utilization \textit{increases} with depth (positive $\rho$). Qwen2.5-0.5B, the smallest GQA model with the highest ratio (7:1), shows no significant depth trend ($\rho = -0.16$, $p = 0.465$). GPT-2 (MHA) shows the opposite ($\rho = -0.80$, $p = 0.002$): deeper layers are less sensitive to KV perturbations, as expected for MHA where each head has independent KV projections.
+
+\subsection{Utilization Correlates with Model Scale}
+Table~\ref{tab:a3_scale} (Appendix~\ref{sec:appendix}) presents scale metrics alongside mean SN utilization $|\bar{u}|$ and WikiText-2 perplexity. Three findings emerge.
+
+\paragraph{GQA utilization increases with model scale.} Spearman $\rho = 0.70$ with parameter count, $0.82$ with $d_{\text{model}}$, and $0.67$ with $n_{\text{layers}}$. The strongest correlation is with $d_{\text{model}}$ ($\rho = 0.82$), suggesting wider models develop greater functional dependence on shared KV parameters. We note that with $n=5$ models, the minimum achievable two-tailed $p$-value is $0.083$, so these correlations are indicative rather than statistically significant.
+
+\paragraph{GQA utilization inversely correlates with perplexity} ($\rho = 0.70$ with inverse PPL): models with higher $|\bar{u}|$ achieve lower (better) PPL. This challenges the ``wasted parameters'' hypothesis: if shared KV heads were unused capacity, utilization should be uncorrelated with or negatively related to performance.
+
+Third, Qwen3-1.7B ($|\bar{u}| = 3.75$) achieves higher utilization than SmolLM3-3B ($2.80$) and Qwen3-8B ($2.83$), likely due to its 2:1 GQA ratio inducing higher per-head sensitivity without proportionally better performance, suggesting utilization is influenced by the interaction between scale and GQA ratio.
+
+\subsection{Summary}
+Returning to our question: does inadequate GQA utilization mean wasted parameters? The evidence points to no. Across five models spanning 124M to 8B parameters, mean SN utilization correlates positively with both model scale ($\rho = 0.70$--$0.82$) and downstream performance ($\rho = 0.70$). Larger, better-performing models exhibit stronger functional dependence on shared KV parameters, consistent with wider architectures benefiting increasingly from the inductive bias of grouped attention.
+
+\section{Experiment D1: Training Dynamics}
+
+\label{sec:d1}
+
+The production results raise a natural question: when does GQA functional coupling emerge during training? We train GQA and MHA models from scratch and track SN throughout.
+
+\subsection{Setup}
+We train models with $d \in \{512, 768\}$, $n_l{=}12$, and GQA (4:1) or MHA (1:1) on WikiText-2 for 10,000 steps. For $d{=}512$, $n_{\text{heads}}{=}8$ with $n_{\text{kv}}{=}2$; for $d{=}768$, $n_{\text{heads}}{=}12$ with $n_{\text{kv}}{=}3$. Measurements are taken at 11 checkpoints: steps $\{1, 50, 100, 250, 500, 1000, 2000, 4000, 6000, 8000, 10000\}$. At each checkpoint we record SN coupling, CKA, GCS, validation perplexity, and KV weight spectral properties. Three seeds are used per configuration. H3 predicted GQA coupling emerges early in training; our results reject this hypothesis at small scale.
+
+\subsection{Results}
+All models train to comparable final perplexity (2.34--2.41).
+
+\begin{table}[t]
+\centering
+\caption{SN evolution during from-scratch training. At small scale, GQA and MHA converge to nearly identical SN values; GQA utilization does not emerge.}
+\label{tab:d1}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Config & SN$_{\text{init}}$ & SN$_{\text{final}}$ & Change & Final PPL \\
+\midrule
+d=512 GQA (4:1) & 0.1318 & 0.1687 & 1.28$\times$ & 2.34 \\
+d=512 MHA       & 0.1322 & 0.1699 & 1.29$\times$ & 2.41 \\
+d=768 GQA (4:1) & 0.1827 & 0.1714 & 0.94$\times$ & 2.36 \\
+d=768 MHA       & 0.1848 & 0.1539 & 0.83$\times$ & 2.41 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{GQA and MHA are indistinguishable at small scale.} The GQA/MHA SN ratio is 0.99$\times$ for $d{=}512$ and 1.11$\times$ for $d{=}768$, both essentially 1.0. Doubling model width from 512 to 768 does not trigger functional GQA coupling, despite using the same GQA architecture (4:1) as production models SmolLM3-3B and Qwen3-8B. This contrasts sharply with the production-model finding of 3.36$\times$, confirming that GQA utilization is an emergent property of scale: it requires larger models, more training data, or both.
+
+\paragraph{SN changes are modest and non-monotonic.} SN changes by 0.83--1.29$\times$ from initialization, with most changes within the first 2000 steps. CKA decreases substantially (from $\sim$0.39 to $\sim$0.12), consistent with representational specialization during training. KV weight effective rank remains nearly constant ($<$2\% change), indicating SN captures functional coupling rather than weight matrix structure.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig4_d1_dynamics.pdf}
+\caption{Training dynamics at $d=512$ (top) and $d=768$ (bottom). Left column: SN coupling; right column: CKA. GQA and MHA traces are indistinguishable at both scales (ratio 0.99--1.11$\times$), in sharp contrast to the 3.36$\times$ gap in production models. Shaded bands denote $\pm$1 SD across 3 seeds.}
+\label{fig:d1}
+\end{figure}
+
+\section{Experiment D2: Ablation Study}
+
+\label{sec:d2}
+
+To identify which factors determine GQA utilization, we ablate five parameters: GQA ratio $\{2, 4, 8\}$, $d \in \{256, 384, 512\}$, $n_l \in \{8, 12, 16\}$, learning rate $\{10^{-4}, 3{\times}10^{-4}, 10^{-3}\}$, and training steps $\{5000, 10000\}$. Models are trained from scratch with 2 seeds per configuration.
+
+Table~\ref{tab:d2} (Appendix~\ref{sec:appendix}) reports factor importance measured via sensitivity analysis on utilization score $u$. Learning rate dominates (69.8\% sensitivity): lower lr ($10^{-4}$) produces higher SN (0.217) but worse PPL (3.18), while higher lr ($10^{-3}$) yields lower SN (0.103) with best PPL (2.56). Depth is second (34.9\%): shallower models ($n_l{=}8$) achieve SN of 0.216 vs.\ 0.153 for deeper models ($n_l{=}16$). Width contributes 22.1\% (0.148 to 0.185). GQA ratio (10.3\%) and training steps (5.1\%) have limited impact. A linear regression yields:
+
+\begin{equation}
+u \approx 0.223 + 0.056\cdot\frac{d}{384} + 0.017\cdot\frac{\text{ratio}}{4} - 0.095\cdot\frac{n_l}{12} - 0.033\cdot\frac{\text{lr}}{3{\times}10^{-4}} + 0.007\cdot\frac{\text{steps}}{5000}
+\end{equation}
+
+with $R^2 = 0.810$. Across all ablation configurations, SN remains in the narrow 0.10--0.22 range---still MHA territory, far below production GQA models (2.47--3.75). Even with optimal hyperparameters, small models do not develop functional GQA coupling, confirming that GQA utilization is an emergent property of scale, not achievable through hyperparameter tuning alone.
+
+\section{Discussion}
+
+\paragraph{Emergence mechanism.} Two hypotheses explain why GQA utilization emerges only at scale. First, representational capacity: at small scale ($d{\leq}768$), attention heads lack capacity to develop specialized functions that differentially utilize shared KV representations. At production scale ($d{\geq}2048$), heads can specialize, making shared KV heads a bottleneck the model learns to exploit. Second, training data volume: production models train on trillions of tokens versus $\sim$10M in our experiments; diverse linguistic patterns may be required for models to discover the benefits of shared KV projections.
+
+\paragraph{Limitations and implications.} \textsc{SharedNoise} measures linearized coupling under Gaussian perturbation, requires white-box access, and our analysis covers only five production models. From-scratch training is limited to $d{\leq}768$; the exact scale at which GQA utilization emerges remains unknown. For architecture designers, the finding that deeper layers exhibit stronger GQA coupling suggests heterogeneous sharing ratios could improve efficiency. For interpretability researchers, \textsc{SharedNoise} introduces parameter-level intervention as a new analysis layer complementing activation-level methods.
+
+\section{Conclusion}
+
+We introduced \textsc{SharedNoise}, a parameter-level causal diagnostic for measuring weight-sharing utilization. Across 15 controlled architectures, \textsc{SharedNoise} detects weight-sharing structure with 2.5--7.1$\times$ higher sensitivity than existing methods on 100\% of configurations. Applied to five production LLMs, it reveals that GQA models exhibit 3.36$\times$ stronger functional KV coupling than MHA---a signal that representational similarity methods cannot detect. At the per-layer level, \textsc{SharedNoise} and linear CKA are anti-correlated ($\rho = -0.68 \pm 0.24$ across four GQA models), confirming that parameter-level intervention provides fundamentally distinct information. Finally, we show that GQA utilization does not emerge in small-scale from-scratch training (0.99--1.11$\times$ GQA/MHA), demonstrating that functional weight-sharing is a scaling phenomenon, not an architectural inevitability.
+
+These findings establish \textsc{SharedNoise} as the first tool capable of causally measuring weight-sharing utilization, and open several directions for future work: investigating GQA emergence at intermediate scales, applying parameter-level diagnosis to other sharing patterns (cross-layer, embedding tying), and developing training interventions that promote functional utilization of shared parameters.
+
+\appendix
+\section{Appendix: Additional Tables}
+\label{sec:appendix}
+
+\begin{table}[h]
+\centering
+\caption{Controlled validation results (full). SN separation is 2.7--6.0$\times$ higher than GCS across all configurations. All $p$-values from Welch's $t$-test across seeds.}
+\label{tab:a1}
+\begin{tabular}{@{}ccccccc@{}}
+\toprule
+$d$ & $n_l$ & $n_g$ & SN sep. & GCS sep. & CKA sep. & SN/GCS \\
+\midrule
+256 & 8 & 2 & 1.497 & 0.399 & 0.352 & 3.75$\times$ \\
+256 & 8 & 4 & 1.075 & 0.340 & 0.366 & 3.16$\times$ \\
+256 & 12 & 3 & 1.325 & 0.398 & 0.394 & 3.33$\times$ \\
+256 & 12 & 4 & 1.168 & 0.380 & 0.398 & 3.08$\times$ \\
+256 & 12 & 6 & 1.015 & 0.376 & 0.413 & 2.70$\times$ \\
+384 & 8 & 2 & 1.941 & 0.407 & 0.344 & 4.77$\times$ \\
+384 & 8 & 4 & 1.339 & 0.331 & 0.341 & 4.04$\times$ \\
+384 & 12 & 3 & 1.693 & 0.376 & 0.376 & 4.51$\times$ \\
+384 & 12 & 4 & 1.464 & 0.359 & 0.376 & 4.07$\times$ \\
+384 & 12 & 6 & 1.216 & 0.337 & 0.366 & 3.61$\times$ \\
+512 & 8 & 2 & 2.364 & 0.396 & 0.334 & 5.97$\times$ \\
+512 & 8 & 4 & 1.569 & 0.305 & 0.318 & 5.14$\times$ \\
+512 & 12 & 3 & 2.021 & 0.360 & 0.363 & 5.61$\times$ \\
+512 & 12 & 4 & 1.723 & 0.330 & 0.354 & 5.23$\times$ \\
+512 & 12 & 6 & 1.404 & 0.306 & 0.345 & 4.59$\times$ \\
+\midrule
+\multicolumn{4}{l}{Mean SN/GCS ratio: 4.24$\times$} \\
+\multicolumn{4}{l}{SN $>$ GCS: 15/15 (100\%), all $p < 10^{-4}$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{GQA utilization correlates with model scale. $|\bar{u}|$ is mean absolute per-layer SN utilization. $\rho(\text{PPL}^{-1})$ uses inverse perplexity. With $n=5$, minimum two-tailed $p=0.083$; correlations are indicative.}
+\label{tab:a3_scale}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Model & $n_{\text{params}}$ (M) & $d_{\text{model}}$ & $n_{\text{layers}}$ & $|\bar{u}|$ & WikiText-2 PPL \\
+\midrule
+GPT-2-124M (MHA)   & 124  & 768  & 12 & 0.88 & 29.4 \\
+Qwen2.5-0.5B (GQA) & 500  & 896  & 24 & 2.47 & 22.0 \\
+Qwen3-1.7B (GQA)   & 1700 & 2048 & 28 & 3.75 & 12.0 \\
+SmolLM3-3B (GQA)   & 3000 & 2048 & 36 & 2.80 & 10.0 \\
+Qwen3-8B (GQA)     & 8000 & 4096 & 36 & 2.83 & 8.0  \\
+\midrule
+\multicolumn{6}{@{}l}{Spearman $\rho$ with $|\bar{u}|$ (all five models)} \\
+\quad $\rho(n_{\text{params}})$ & \multicolumn{5}{c}{\textbf{0.70}} \\
+\quad $\rho(d_{\text{model}})$  & \multicolumn{5}{c}{\textbf{0.82}} \\
+\quad $\rho(n_{\text{layers}})$ & \multicolumn{5}{c}{\textbf{0.67}} \\
+\quad $\rho(\text{PPL}^{-1})$   & \multicolumn{5}{c}{\textbf{0.70}} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Factor importance for GQA utilization at small scale. Sensitivity is the maximum relative change in SN across factor levels. Learning rate dominates; no factor triggers functional GQA coupling.}
+\label{tab:d2}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Factor & Sensitivity & SN Range & Notes \\
+\midrule
+Learning rate       & 69.8\% & 0.103--0.217 & Lower lr $\rightarrow$ higher SN, worse PPL \\
+$n_l$ (depth)       & 34.9\% & 0.153--0.216 & Shallower $\rightarrow$ higher SN \\
+$d$ (model width)   & 22.1\% & 0.148--0.185 & Larger $d$ $\rightarrow$ higher SN \\
+GQA ratio           & 10.3\% & 0.156--0.172 & Higher ratio $\rightarrow$ slightly higher SN \\
+Training steps      & 5.1\%  & 0.172--0.181 & Minimal effect \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\bibliographystyle{plainnat}
+\bibliography{paper}
+
+\end{document}

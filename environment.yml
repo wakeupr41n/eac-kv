@@ -1,0 +1,21 @@
+name: sharednoise
+channels:
+  - pytorch
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.10
+  - pytorch=2.4.0
+  - pytorch-cuda=12.4
+  - pip
+  - pip:
+    - transformers==4.47.1
+    - datasets==3.2.0
+    - numpy==1.26.4
+    - scipy==1.14.1
+    - matplotlib==3.9.3
+    - scienceplots==2.1.1
+    - pyarrow==18.1.0
+    - tqdm==4.67.1
+    - accelerate==1.2.1
+    - safetensors==0.4.5
