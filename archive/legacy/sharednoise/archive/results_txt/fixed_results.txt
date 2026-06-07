@@ -1,0 +1,46 @@
+=================================================================
+  FIXED Experiments: Proper Attention Gradients + Bottleneck
+  d=6, lr=0.02, 50 steps/config
+=================================================================
+
+--- B1: Fixed CrossTalk vs NoCT (baseline with proper gradients) ---
+  CrossTalk(fixed)        : loss= 14.5619 dissim=  0.0021
+  NoCT                    : loss=  2.7727 dissim=  0.2930
+
+--- B2: Bottleneck U-Curve (bn=0..6, K=5) ---
+  bn=0: loss=2.7727 dissim=0.2930
+  bn=1: loss=2.7733 dissim=0.3357 <-- DIFFERENTIATED
+  bn=2: loss=2.7732 dissim=0.3380 <-- DIFFERENTIATED
+  bn=3: loss=2.7733 dissim=0.2798 <-- DIFFERENTIATED
+  bn=4: loss=2.7735 dissim=0.3334 <-- DIFFERENTIATED
+  bn=5: loss=2.7736 dissim=0.3007 <-- DIFFERENTIATED
+  bn=6: loss=2.7727 dissim=0.2930 <-- DIFFERENTIATED
+
+--- B3: Best-of-each comparison ---
+  CrossTalk   : loss=14.5619 dissim=0.0021
+  NoCT        : loss=2.7727 dissim=0.2930
+  Ring        : loss=14.4538 dissim=0.1094
+  DAG         : loss=12.8095 dissim=0.0785
+  Star        : loss=15.0711 dissim=0.0748
+  BN(m=2)     : loss=2.7732 dissim=0.3380
+  BN(m=3)     : loss=2.7733 dissim=0.2798
+  BN(m=4)     : loss=2.7735 dissim=0.3334
+
+--- B3.5: Late CT (communicate only at final step, T=5) ---
+  CT_every_step       : loss=14.5619 dissim=0.0021
+  CT_last_only        : loss=10.1067 dissim=0.0024
+  CT_first_only       : loss=10.1067 dissim=0.0024
+  NoCT                : loss=2.7727 dissim=0.2930
+
+--- B4: Extended training (100 steps, key configs) ---
+  CT_long         : loss=15.2863 dissim=0.0237
+  NoCT_long       : loss=2.7733 dissim=0.2238
+  Ring_long       : loss=14.0803 dissim=0.2375
+  BN(m=3)_long    : loss=2.7717 dissim=0.3347
+
+=================================================================
+  KEY FINDINGS (fixed gradients):
+  - CrossTalk with proper gradients: does loss improve?
+  - Bottleneck U-curve: peak dissim at which bn?
+  - Ring vs BN: which is better?
+=================================================================

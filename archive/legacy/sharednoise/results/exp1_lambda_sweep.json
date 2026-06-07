@@ -1,0 +1,582 @@
+{
+  "T1:Sum>thr": {
+    "G_f": "S_K",
+    "desc": "Full permutation invariance",
+    "best_lam": 1.0,
+    "best_acc": 0.49166667461395264,
+    "best_group": "S_2 \u00d7 S_2 \u00d7 S_2",
+    "sweep": [
+      {
+        "lam": 1.0,
+        "acc": 0.49166667461395264,
+        "n_classes": 3,
+        "group": "S_2 \u00d7 S_2 \u00d7 S_2",
+        "entropy": 1.733014702796936
+      },
+      {
+        "lam": 0.1,
+        "acc": 0.49166667461395264,
+        "n_classes": 3,
+        "group": "S_3 \u00d7 S_2 \u00d7 S_1",
+        "entropy": 1.7804981470108032
+      },
+      {
+        "lam": 0.03,
+        "acc": 0.49166667461395264,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7897133827209473
+      },
+      {
+        "lam": 0.01,
+        "acc": 0.49166667461395264,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7905420064926147
+      },
+      {
+        "lam": 0.003,
+        "acc": 0.49166667461395264,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.790732741355896
+      },
+      {
+        "lam": 0.001,
+        "acc": 0.49166667461395264,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7907800674438477
+      },
+      {
+        "lam": 0.0,
+        "acc": 0.49166667461395264,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7908029556274414
+      }
+    ]
+  },
+  "T2:Mean>thr": {
+    "G_f": "S_K",
+    "desc": "Full permutation invariance",
+    "best_lam": 1.0,
+    "best_acc": 0.550000011920929,
+    "best_group": "S_2 \u00d7 S_2 \u00d7 S_2",
+    "sweep": [
+      {
+        "lam": 1.0,
+        "acc": 0.550000011920929,
+        "n_classes": 3,
+        "group": "S_2 \u00d7 S_2 \u00d7 S_2",
+        "entropy": 1.754629373550415
+      },
+      {
+        "lam": 0.1,
+        "acc": 0.5333333611488342,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.788157343864441
+      },
+      {
+        "lam": 0.03,
+        "acc": 0.5166666507720947,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7904245853424072
+      },
+      {
+        "lam": 0.01,
+        "acc": 0.5249999761581421,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7907474040985107
+      },
+      {
+        "lam": 0.003,
+        "acc": 0.5333333611488342,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7908380031585693
+      },
+      {
+        "lam": 0.001,
+        "acc": 0.550000011920929,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7906794548034668
+      },
+      {
+        "lam": 0.0,
+        "acc": 0.5166666507720947,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7907640933990479
+      }
+    ]
+  },
+  "T3:HighVar?": {
+    "G_f": "S_K",
+    "desc": "Full permutation invariance",
+    "best_lam": 1.0,
+    "best_acc": 0.949999988079071,
+    "best_group": "S_4 \u00d7 S_2",
+    "sweep": [
+      {
+        "lam": 1.0,
+        "acc": 0.949999988079071,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7355389595031738
+      },
+      {
+        "lam": 0.1,
+        "acc": 0.949999988079071,
+        "n_classes": 4,
+        "group": "S_3 \u00d7 S_1 \u00d7 S_1 \u00d7 S_1",
+        "entropy": 1.7737464904785156
+      },
+      {
+        "lam": 0.03,
+        "acc": 0.949999988079071,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7863421440124512
+      },
+      {
+        "lam": 0.01,
+        "acc": 0.949999988079071,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7883460521697998
+      },
+      {
+        "lam": 0.003,
+        "acc": 0.949999988079071,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7896006107330322
+      },
+      {
+        "lam": 0.001,
+        "acc": 0.949999988079071,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7894062995910645
+      },
+      {
+        "lam": 0.0,
+        "acc": 0.949999988079071,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7895456552505493
+      }
+    ]
+  },
+  "T4:Sorted?": {
+    "G_f": "{id}",
+    "desc": "No symmetry \u2014 full transitive comparison required",
+    "best_lam": 1.0,
+    "best_acc": 0.699999988079071,
+    "best_group": "S_3 \u00d7 S_3",
+    "sweep": [
+      {
+        "lam": 1.0,
+        "acc": 0.699999988079071,
+        "n_classes": 2,
+        "group": "S_3 \u00d7 S_3",
+        "entropy": 1.7280573844909668
+      },
+      {
+        "lam": 0.1,
+        "acc": 0.699999988079071,
+        "n_classes": 3,
+        "group": "S_4 \u00d7 S_1 \u00d7 S_1",
+        "entropy": 1.777238130569458
+      },
+      {
+        "lam": 0.03,
+        "acc": 0.699999988079071,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.789290189743042
+      },
+      {
+        "lam": 0.01,
+        "acc": 0.699999988079071,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7907646894454956
+      },
+      {
+        "lam": 0.003,
+        "acc": 0.699999988079071,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7910128831863403
+      },
+      {
+        "lam": 0.001,
+        "acc": 0.699999988079071,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.79106867313385
+      },
+      {
+        "lam": 0.0,
+        "acc": 0.699999988079071,
+        "n_classes": 1,
+        "group": "S_6",
+        "entropy": 1.7910946607589722
+      }
+    ]
+  },
+  "T5:Monotonic?": {
+    "G_f": "{id}",
+    "desc": "No symmetry \u2014 full comparison required",
+    "best_lam": 1.0,
+    "best_acc": 0.7583333253860474,
+    "best_group": "S_3 \u00d7 S_1 \u00d7 S_1 \u00d7 S_1",
+    "sweep": [
+      {
+        "lam": 1.0,
+        "acc": 0.7583333253860474,
+        "n_classes": 4,
+        "group": "S_3 \u00d7 S_1 \u00d7 S_1 \u00d7 S_1",
+        "entropy": 1.7432559728622437
+      },
+      {
+        "lam": 0.1,
+        "acc": 0.75,
+        "n_classes": 3,
+        "group": "S_3 \u00d7 S_2 \u00d7 S_1",
+        "entropy": 1.7747752666473389
+      },
+      {
+        "lam": 0.03,
+        "acc": 0.75,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7866638898849487
+      },
+      {
+        "lam": 0.01,
+        "acc": 0.75,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.789120078086853
+      },
+      {
+        "lam": 0.003,
+        "acc": 0.7583333253860474,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7897310256958008
+      },
+      {
+        "lam": 0.001,
+        "acc": 0.75,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7900410890579224
+      },
+      {
+        "lam": 0.0,
+        "acc": 0.7583333253860474,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7900950908660889
+      }
+    ]
+  },
+  "T6:p0=max?": {
+    "G_f": "{id}\u00d7S_{K-1}",
+    "desc": "Anchored at particle 0 \u2014 only p0's identity matters",
+    "best_lam": 1.0,
+    "best_acc": 0.44999998807907104,
+    "best_group": "S_2 \u00d7 S_2 \u00d7 S_2",
+    "sweep": [
+      {
+        "lam": 1.0,
+        "acc": 0.44999998807907104,
+        "n_classes": 3,
+        "group": "S_2 \u00d7 S_2 \u00d7 S_2",
+        "entropy": 1.7509795427322388
+      },
+      {
+        "lam": 0.1,
+        "acc": 0.44999998807907104,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7861047983169556
+      },
+      {
+        "lam": 0.03,
+        "acc": 0.44999998807907104,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.790109634399414
+      },
+      {
+        "lam": 0.01,
+        "acc": 0.44999998807907104,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7906078100204468
+      },
+      {
+        "lam": 0.003,
+        "acc": 0.44999998807907104,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7907887697219849
+      },
+      {
+        "lam": 0.001,
+        "acc": 0.44999998807907104,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7908148765563965
+      },
+      {
+        "lam": 0.0,
+        "acc": 0.44999998807907104,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7907624244689941
+      }
+    ]
+  },
+  "T7:AdjacentEq?": {
+    "G_f": "S_{K/2}\u00d7S_{K/2} (approx)",
+    "desc": "Paired comparison \u2014 adjacent pairs",
+    "best_lam": 1.0,
+    "best_acc": 0.4749999940395355,
+    "best_group": "S_4 \u00d7 S_2",
+    "sweep": [
+      {
+        "lam": 1.0,
+        "acc": 0.4749999940395355,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7157535552978516
+      },
+      {
+        "lam": 0.1,
+        "acc": 0.4749999940395355,
+        "n_classes": 4,
+        "group": "S_2 \u00d7 S_2 \u00d7 S_1 \u00d7 S_1",
+        "entropy": 1.7588765621185303
+      },
+      {
+        "lam": 0.03,
+        "acc": 0.4749999940395355,
+        "n_classes": 3,
+        "group": "S_4 \u00d7 S_1 \u00d7 S_1",
+        "entropy": 1.7863478660583496
+      },
+      {
+        "lam": 0.01,
+        "acc": 0.4749999940395355,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7907212972640991
+      },
+      {
+        "lam": 0.003,
+        "acc": 0.4749999940395355,
+        "n_classes": 1,
+        "group": "S_6",
+        "entropy": 1.7911431789398193
+      },
+      {
+        "lam": 0.001,
+        "acc": 0.4749999940395355,
+        "n_classes": 1,
+        "group": "S_6",
+        "entropy": 1.7912211418151855
+      },
+      {
+        "lam": 0.0,
+        "acc": 0.4749999940395355,
+        "n_classes": 1,
+        "group": "S_6",
+        "entropy": 1.791255235671997
+      }
+    ]
+  },
+  "T8:Cyclic?": {
+    "G_f": "Z_K",
+    "desc": "Cyclic symmetry \u2014 invariant under circular shifts",
+    "best_lam": 1.0,
+    "best_acc": 0.5083333253860474,
+    "best_group": "S_3 \u00d7 S_3",
+    "sweep": [
+      {
+        "lam": 1.0,
+        "acc": 0.5083333253860474,
+        "n_classes": 2,
+        "group": "S_3 \u00d7 S_3",
+        "entropy": 1.7232098579406738
+      },
+      {
+        "lam": 0.1,
+        "acc": 0.5083333253860474,
+        "n_classes": 3,
+        "group": "S_3 \u00d7 S_2 \u00d7 S_1",
+        "entropy": 1.738316535949707
+      },
+      {
+        "lam": 0.03,
+        "acc": 0.5083333253860474,
+        "n_classes": 3,
+        "group": "S_3 \u00d7 S_2 \u00d7 S_1",
+        "entropy": 1.7711260318756104
+      },
+      {
+        "lam": 0.01,
+        "acc": 0.5083333253860474,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7905724048614502
+      },
+      {
+        "lam": 0.003,
+        "acc": 0.5083333253860474,
+        "n_classes": 1,
+        "group": "S_6",
+        "entropy": 1.7912453413009644
+      },
+      {
+        "lam": 0.001,
+        "acc": 0.5083333253860474,
+        "n_classes": 1,
+        "group": "S_6",
+        "entropy": 1.7913488149642944
+      },
+      {
+        "lam": 0.0,
+        "acc": 0.5083333253860474,
+        "n_classes": 1,
+        "group": "S_6",
+        "entropy": 1.7913916110992432
+      }
+    ]
+  },
+  "T9:Prod>thr": {
+    "G_f": "S_K",
+    "desc": "Full permutation invariance",
+    "best_lam": 1.0,
+    "best_acc": 0.42500001192092896,
+    "best_group": "S_4 \u00d7 S_2",
+    "sweep": [
+      {
+        "lam": 1.0,
+        "acc": 0.42500001192092896,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7168002128601074
+      },
+      {
+        "lam": 0.1,
+        "acc": 0.42500001192092896,
+        "n_classes": 3,
+        "group": "S_2 \u00d7 S_2 \u00d7 S_2",
+        "entropy": 1.7551226615905762
+      },
+      {
+        "lam": 0.03,
+        "acc": 0.42500001192092896,
+        "n_classes": 3,
+        "group": "S_4 \u00d7 S_1 \u00d7 S_1",
+        "entropy": 1.7837615013122559
+      },
+      {
+        "lam": 0.01,
+        "acc": 0.42500001192092896,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.7904722690582275
+      },
+      {
+        "lam": 0.003,
+        "acc": 0.42500001192092896,
+        "n_classes": 1,
+        "group": "S_6",
+        "entropy": 1.7911031246185303
+      },
+      {
+        "lam": 0.001,
+        "acc": 0.42500001192092896,
+        "n_classes": 1,
+        "group": "S_6",
+        "entropy": 1.7912060022354126
+      },
+      {
+        "lam": 0.0,
+        "acc": 0.42500001192092896,
+        "n_classes": 1,
+        "group": "S_6",
+        "entropy": 1.7912492752075195
+      }
+    ]
+  },
+  "T10:Range>50?": {
+    "G_f": "S_K",
+    "desc": "Full permutation invariance",
+    "best_lam": 0.0,
+    "best_acc": 0.5249999761581421,
+    "best_group": "S_5 \u00d7 S_1",
+    "sweep": [
+      {
+        "lam": 1.0,
+        "acc": 0.5,
+        "n_classes": 3,
+        "group": "S_2 \u00d7 S_2 \u00d7 S_2",
+        "entropy": 1.7519514560699463
+      },
+      {
+        "lam": 0.1,
+        "acc": 0.46666666865348816,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.786118745803833
+      },
+      {
+        "lam": 0.03,
+        "acc": 0.44999998807907104,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7900484800338745
+      },
+      {
+        "lam": 0.01,
+        "acc": 0.4583333432674408,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.790582299232483
+      },
+      {
+        "lam": 0.003,
+        "acc": 0.5166666507720947,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7907071113586426
+      },
+      {
+        "lam": 0.001,
+        "acc": 0.44999998807907104,
+        "n_classes": 2,
+        "group": "S_4 \u00d7 S_2",
+        "entropy": 1.7907369136810303
+      },
+      {
+        "lam": 0.0,
+        "acc": 0.5249999761581421,
+        "n_classes": 2,
+        "group": "S_5 \u00d7 S_1",
+        "entropy": 1.790784239768982
+      }
+    ]
+  }
+}

@@ -1,0 +1,57 @@
+========================================================================
+  DRIFT ALIGNMENT: THE TRUE COLLAPSE PREDICTOR
+  Theory: collapse when drift_align -> 1.0
+  (All particles receive drift in same direction)
+========================================================================
+
+------------------------------------------------------------------------
+  DRIFT ALIGNMENT vs COLLAPSE (all modes, d=6, K=5, T=5)
+------------------------------------------------------------------------
+  Mode                       Loss  drift_align   dissim  EucDist        State
+------------------------------------------------------------------------
+  NoCT                     2.7727       0.6094   0.3791   0.1069      DIVERSE
+  CT(QKV)                 14.5619       0.9660   0.0345   8.4971    COLLAPSED
+  MeanPool                 4.7192       0.9999   0.0001   0.1042    COLLAPSED
+  SharedNoise              2.8415       0.9982   0.0025   0.1735    COLLAPSED
+  AddNoise                 2.8063      -0.0461   1.0604   2.4704      DIVERSE
+  RingBPC(bn=2)            3.1931       0.0923   0.9314   7.9523      DIVERSE
+  RingBPC(bn=3)            4.1776       0.3697   0.6243   6.5602      DIVERSE
+  ShNoise(s=0.01)          2.7565       0.8916   0.1281   0.1566      DIVERSE
+  ShNoise(s=0.5)          20.1588       0.9999   0.0001   0.2214    COLLAPSED
+  ShNoise(T=20)           16.7707       1.0000   0.0000   0.3425    COLLAPSED
+  CT(LINEAR)              15.9223       0.9997   0.0003   2.6954    COLLAPSED
+  ShNoise(LINEAR)          3.3539       0.9984   0.0020   0.3931    COLLAPSED
+
+------------------------------------------------------------------------
+  DRIFT ALIGNMENT vs T (SharedNoise, sigma=0.1)
+  Prediction: drift_align stays ~1.0 at all T, but collapse worsens
+------------------------------------------------------------------------
+     T     Loss  drift_align   dissim
+------------------------------------------------------------------------
+     1   2.7636       0.9979   0.0154
+     2   2.7630       0.9972   0.0059
+     3   2.7671       0.9978   0.0035
+     5   2.8415       0.9982   0.0025
+    10   4.9806       0.9992   0.0008
+    20  16.7707       1.0000   0.0000
+
+------------------------------------------------------------------------
+  PER-STEP DRIFT ALIGNMENT (CT RingBPC SharedNoise)
+  Tracks drift_align at EACH timestep
+------------------------------------------------------------------------
+   Step    CT_da   CT_dis  Ring_da Ring_dis   ShN_da  ShN_dis
+      0   0.8292   0.1665   0.4205   0.6348   0.9964   0.0108
+      1   0.8593   0.1257   0.5827   0.7005   0.9965   0.0045
+      2   0.9126   0.1204   0.1201   0.8055   0.9985   0.0019
+      3   0.9381   0.0781   0.2131   0.8229   0.9989   0.0011
+      4   0.8645   0.0660   0.3462   0.7883   0.9990   0.0008
+
+========================================================================
+  KEY INSIGHT:
+  drift_align=1.0 means every particle's drift points in same direction.
+  This is the CAUSE of collapse, not the magnitude of drift.
+  SharedNoise(T=20) has tiny drift but drift_align=1.0 -> collapses.
+  RingBPC has large drift but drift_align<1.0 -> stays diverse.
+========================================================================
+
+Results saved to drift_results.txt

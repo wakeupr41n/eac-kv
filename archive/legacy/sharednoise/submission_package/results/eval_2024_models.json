@@ -1,0 +1,34 @@
+[
+  {
+    "name": "Qwen2.5-0.5B (2024, GQA 7:1)",
+    "test_ppl": 29.659693804166363,
+    "nl": 24,
+    "nh": 14,
+    "n_kv": 2,
+    "gqa_ratio": 7,
+    "dd_within_mean": 0.03677459739715448,
+    "dd_across_mean": 0.035286582464842856,
+    "dd_auc": 0.4860453109815355,
+    "dd_p": 0.6680335580473767,
+    "dd_correct": false,
+    "cka_within_mean": 0.03074078484583186,
+    "cka_across_mean": 0.029473055978718438,
+    "cka_auc": 0.4851646015549077
+  },
+  {
+    "name": "Pythia-1B (2023, MHA)",
+    "test_ppl": 35.826316740724025,
+    "nl": 16,
+    "nh": 8,
+    "n_kv": 8,
+    "gqa_ratio": 1,
+    "dd_within_mean": NaN,
+    "dd_across_mean": 0.026242815912545275,
+    "dd_auc": NaN,
+    "dd_p": NaN,
+    "dd_correct": false,
+    "cka_within_mean": NaN,
+    "cka_across_mean": 0.014787131438424694,
+    "cka_auc": NaN
+  }
+]

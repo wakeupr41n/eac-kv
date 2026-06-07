@@ -1,0 +1,125 @@
+[
+  {
+    "name": "BERT-base",
+    "error": "We couldn't connect to 'https://huggingface.co' to load the files, and couldn't find them in the cached files.\nCheck your internet connection or see how to run the library in offline mode at 'https://huggingface.co/docs/transformers/installation#offline-mode'."
+  },
+  {
+    "name": "RoBERTa-base",
+    "error": "We couldn't connect to 'https://huggingface.co' to load the files, and couldn't find them in the cached files.\nCheck your internet connection or see how to run the library in offline mode at 'https://huggingface.co/docs/transformers/installation#offline-mode'."
+  },
+  {
+    "name": "ALBERT-base",
+    "error": "We couldn't connect to 'https://huggingface.co' to load the files, and couldn't find them in the cached files.\nCheck your internet connection or see how to run the library in offline mode at 'https://huggingface.co/docs/transformers/installation#offline-mode'."
+  },
+  {
+    "adj_sn_mean": -0.11096814918247136,
+    "adj_sn_std": 0.13583470226521377,
+    "adj_sn_range": 0.4830720126628876,
+    "adj_cka_mean": 0.8867044394666498,
+    "adj_cka_std": 0.2323738904236345,
+    "per_sn_mean": -0.10532867535948753,
+    "per_cka_mean": 0.7363684776549538,
+    "has_structure": true,
+    "name": "GPT-2-124M",
+    "model_id": "openai-community/gpt2",
+    "model_type": "decoder",
+    "nl": 12,
+    "dm": 768,
+    "nh": 12,
+    "n_kv": 12,
+    "is_gqa": false,
+    "gqa_ratio": 1
+  },
+  {
+    "name": "GPT-2-355M",
+    "error": "We couldn't connect to 'https://huggingface.co' to load the files, and couldn't find them in the cached files.\nCheck your internet connection or see how to run the library in offline mode at 'https://huggingface.co/docs/transformers/installation#offline-mode'."
+  },
+  {
+    "name": "Pythia-160M",
+    "error": "We couldn't connect to 'https://huggingface.co' to load the files, and couldn't find them in the cached files.\nCheck your internet connection or see how to run the library in offline mode at 'https://huggingface.co/docs/transformers/installation#offline-mode'."
+  },
+  {
+    "name": "Pythia-410M",
+    "error": "We couldn't connect to 'https://huggingface.co' to load the files, and couldn't find them in the cached files.\nCheck your internet connection or see how to run the library in offline mode at 'https://huggingface.co/docs/transformers/installation#offline-mode'."
+  },
+  {
+    "name": "Pythia-1B",
+    "error": "We couldn't connect to 'https://huggingface.co' to load the files, and couldn't find them in the cached files.\nCheck your internet connection or see how to run the library in offline mode at 'https://huggingface.co/docs/transformers/installation#offline-mode'."
+  },
+  {
+    "adj_sn_mean": -0.3681447156097578,
+    "adj_sn_std": 0.1801223773758245,
+    "adj_sn_range": 0.8606919348239899,
+    "adj_cka_mean": 0.8988652410714523,
+    "adj_cka_std": 0.2354113660127104,
+    "per_sn_mean": -0.36917410232126713,
+    "per_cka_mean": 0.6876331716775894,
+    "has_structure": true,
+    "name": "Qwen2.5-0.5B",
+    "model_id": "Qwen/Qwen2.5-0.5B",
+    "model_type": "decoder",
+    "nl": 24,
+    "dm": 896,
+    "nh": 14,
+    "n_kv": 2,
+    "is_gqa": true,
+    "gqa_ratio": 7
+  },
+  {
+    "adj_sn_mean": -0.04859577864408493,
+    "adj_sn_std": 0.17559610228366127,
+    "adj_sn_range": 0.9383769929409027,
+    "adj_cka_mean": 0.9273253828287125,
+    "adj_cka_std": 0.22122458543356932,
+    "per_sn_mean": -0.02829857897346041,
+    "per_cka_mean": 0.8050521315474596,
+    "has_structure": true,
+    "name": "Qwen3-1.7B",
+    "model_id": "Qwen/Qwen3-1.7B",
+    "model_type": "decoder",
+    "nl": 28,
+    "dm": 2048,
+    "nh": 16,
+    "n_kv": 8,
+    "is_gqa": true,
+    "gqa_ratio": 2
+  },
+  {
+    "adj_sn_mean": -0.8684939009802682,
+    "adj_sn_std": 0.0299356952927731,
+    "adj_sn_range": 0.1611606478691101,
+    "adj_cka_mean": 0.9490381466490881,
+    "adj_cka_std": 0.17074273944476454,
+    "per_sn_mean": -0.8710739794704649,
+    "per_cka_mean": 0.8444741676665015,
+    "has_structure": true,
+    "name": "SmolLM3-3B",
+    "model_id": "HuggingFaceTB/SmolLM3-3B",
+    "model_type": "decoder",
+    "nl": 36,
+    "dm": 2048,
+    "nh": 16,
+    "n_kv": 4,
+    "is_gqa": true,
+    "gqa_ratio": 4
+  },
+  {
+    "adj_sn_mean": -0.18121426020349776,
+    "adj_sn_std": 0.3241718539687548,
+    "adj_sn_range": 0.9968014657497406,
+    "adj_cka_mean": 0.9431805380753109,
+    "adj_cka_std": 0.2086609919493834,
+    "per_sn_mean": -0.1156370872631669,
+    "per_cka_mean": 0.6908268074815472,
+    "has_structure": true,
+    "name": "Qwen3-8B",
+    "model_id": "Qwen/Qwen3-8B",
+    "model_type": "decoder",
+    "nl": 36,
+    "dm": 4096,
+    "nh": 32,
+    "n_kv": 8,
+    "is_gqa": true,
+    "gqa_ratio": 4
+  }
+]

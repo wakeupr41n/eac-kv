@@ -1,0 +1,29 @@
+========================================================================
+  BLOCK-DIAGONAL UPDATER + SPLIT INPUT
+  Updater: each particle can only process its own chunk of dimensions
+  Communication is the ONLY path for cross-chunk information flow
+  NoCT should FAIL (no way to share missing info)
+  RingBPC should SUCCEED (ring passes missing info) and stay diverse
+========================================================================
+
+  Mode                   Loss  drift_align   dissim   info_gap          State
+------------------------------------------------------------------------
+  NoCT                 2.7728      -0.0855   1.0773     0.0052        DIVERSE <<< NO COMM: should fail
+  CT(QKV)              5.2588       0.0072   0.9948    31.1834        DIVERSE
+  SharedNoise          2.8040       0.9865   0.0179     1.7965      COLLAPSED
+  AddNoise             2.7817      -0.1735   1.1691     0.0698        DIVERSE
+  RingBPC(bn=2)        3.0846      -0.0436   1.0453     2.3221        DIVERSE <<< ASYMM COMM: should help
+  RingBPC(bn=3)        3.7550      -0.0734   1.0737     8.1300        DIVERSE <<< ASYMM COMM: should help
+
+--- COMPARISON: SplitParticleModel (full updater) vs BDModel (block-diag) ---
+  Mode                    BD_loss  BD_dissim Full_loss Full_dissim
+------------------------------------------------------------------------
+  NoCT                     2.7728     1.0773   2.7713     0.3480
+  RingBPC(bn=2)            3.0846     1.0453   6.4198     0.9295
+
+========================================================================
+  KEY: With block-diagonal updater, NoCT CANNOT share info
+  across chunks -> should have HIGH loss.
+  RingBPC can pass info through ring -> should have LOWER loss.
+  If confirmed: first evidence of useful asymmetric communication.
+========================================================================

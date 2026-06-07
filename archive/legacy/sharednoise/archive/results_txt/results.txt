@@ -1,0 +1,6 @@
+Multi-Particle Experiment Results
+==================================================
+Data: 80 N=5 chains
+CT_CrossTalk: loss=13.6675 dissim=0.0013
+NoCT: loss=2.7512 dissim=0.3001
+DONE

@@ -14,9 +14,9 @@ venv/
 env/
 .venv/
 
-# Results (generated files)
-results/*.json
-results/*.csv
+# Results now tracked for reproducibility
+# results/*.json
+# results/*.csv
 
 # Checkpoints and models
 ckpt/

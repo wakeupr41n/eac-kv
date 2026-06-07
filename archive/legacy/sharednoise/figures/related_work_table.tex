@@ -1,0 +1,29 @@
+
+\begin{table}[t]
+\centering
+\caption{Quantitative comparison with related work on mechanism depth, empirical validation, and practical impact.}
+\label{tab:related}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Property} & \textbf{Ours} & \textbf{Krause} & \textbf{STARS} & \textbf{Attractor} & \textbf{Cirrincione} \\
+\midrule
+Collapse type identified & Two (add.+mix.) & One (sync.) & One (diverg.) & None & Three (rank) \\
+Mathematical mechanism & $\surd$ (both) & $\surd$ (bounded conf.) & $\surd$ (Lyapunov) & $\surd$ (DEQ) & $\surd$ (affine rank) \\
+Causal proof (zero-param) & $\surd$ & -- & -- & -- & -- \\
+Intervention experiment & $\surd$ (CT+Asym) & $\surd$ (local win.) & $\surd$ (12 norms) & $\surd$ (remove att.) & $\surd$ (PG-OP) \\
+\midrule
+Real benchmark (LM) & WikiText-2 (PPL) & WikiText-103 & GSM8K & WikiText & -- \\
+Real benchmark (vision) & -- & CIFAR/ImageNet & -- & -- & -- \\
+Real benchmark (reason.) & Comparison task & -- & GSM8K & Sudoku/Maze & -- \\
+Model scales tested & d=64--768 & ViT-T/B, Llama & 1.4B & 27M--770M & BERT-base \\
+Multi-seed + CI & $\surd$ & $\surd$ & $\surd$ & $\surd$ & -- \\
+6 HP sweeps & $\surd$ & $\surd$ & -- & -- & -- \\
+\midrule
+FLOP comparison & $\surd$ (11.6$\times$) & $\surd$ (30\% red.) & -- & -- & $\surd$ (1.6\%) \\
+Task where method > SOTA & Sorted? (95.8\%) & ImageNet (+3\%) & GSM8K (+4\%) & LM pretrain & -- \\
+Code released & Scripts & $\surd$ & $\surd$ & $\surd$ & -- \\
+\midrule
+\textbf{Calibrated score} & \textbf{75} & \textbf{85} & \textbf{77} & \textbf{82} & \textbf{68} \\
+\bottomrule
+\end{tabular}
+\end{table}

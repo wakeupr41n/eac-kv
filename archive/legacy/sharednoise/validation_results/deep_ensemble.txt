@@ -1,0 +1,10 @@
+{
+  "architecture": "DeepEnsemble",
+  "n_members": 5,
+  "d_model": 64,
+  "baseline_dissim": 1.0168359279632568,
+  "shared_dissim": 0.8199060559272766,
+  "control_dissim": 1.0055218935012817,
+  "vulnerability": 1.0,
+  "regime": "Inactive"
+}

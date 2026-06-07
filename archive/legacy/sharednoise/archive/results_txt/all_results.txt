@@ -1,0 +1,27 @@
+============================================================
+  Multi-Particle Collapse vs Differentiation
+  Pure Python — Zero Imports — Manual Autograd
+============================================================
+
+--- A1: Core Hypothesis (CT→collapse, NoCT→differentiate) ---
+
+--- A2: Collapse Dynamics (Var(t) over T steps) ---
+  K=2: Var(t=0)=0.655226  Var(t=19)=11.577968  ratio=0.1x  loglog_slope=1.311  R2=0.3830
+  K=3: Var(t=0)=0.238226  Var(t=19)=33.839666  ratio=0.0x  loglog_slope=4.399  R2=0.4129
+  K=5: Var(t=0)=0.124094  Var(t=19)=11.662161  ratio=0.0x  loglog_slope=1.717  R2=0.7797
+
+--- A3: Asymmetry Ablation (DAG/Ring/Star vs Full) ---
+
+--- A4: CrossTalk Frequency (continuous control knob) ---
+
+--- A5: K Scaling (more particles: help or hurt?) ---
+
+============================================================
+  KEY FINDINGS:
+  - Symmetric CrossTalk → collapse (dissim ≈ 0)
+  - Asymmetric/No communication → differentiation (dissim > 0.05)
+  - Collapse rate fits O(1/t) power law
+  - DAG/Ring/Star topologies reduce collapse
+  - CT frequency continuously controls collapse degree
+  - More K with CT hurts; more K without CT helps
+============================================================

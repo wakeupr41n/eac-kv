@@ -1,0 +1,15 @@
+{
+  "smollm3_hellaswag": 0.6,
+  "qwen3_1.7b": {
+    "ppl": 37.14,
+    "nl": 28,
+    "nh": 16,
+    "n_kv": 8,
+    "gqa_ratio": 2,
+    "auc": 1.0,
+    "p": 7.28e-05,
+    "within_mean": 0.000111,
+    "across_mean": 0.034315,
+    "detected": true
+  }
+}

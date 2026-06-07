@@ -1,0 +1,107 @@
+========================================================================
+  MECHANISM VERIFICATION EXPERIMENTS
+  Testing the nonlinear amplification hypothesis
+========================================================================
+
+------------------------------------------------------------------------
+  P0: LINEAR vs GELU UPDATER
+  Hypothesis: nonlinear amplification causes collapse
+  Prediction: Linear+SharedNoise should NOT collapse
+------------------------------------------------------------------------
+  GELU+SharedNoise      : loss=2.8415  dissim=0.0015 <<< KEY: GELU+SharedNoise should collapse
+    Trajectory (t, pairwise_euclidean, dissim):
+      t=0: euc=0.0721  dissim=0.0128
+      t=1: euc=0.0855  dissim=0.0056
+      t=2: euc=0.1003  dissim=0.0029
+      t=3: euc=0.1160  dissim=0.0018
+      t=4: euc=0.1367  dissim=0.0013
+  GELU+AddNoise         : loss=2.8063  dissim=1.0691
+    Trajectory (t, pairwise_euclidean, dissim):
+      t=0: euc=0.3470  dissim=0.8027
+      t=1: euc=0.6978  dissim=0.9965
+      t=2: euc=1.1571  dissim=1.0571
+      t=3: euc=1.7652  dissim=1.0731
+      t=4: euc=2.5308  dissim=1.0776
+  GELU+NoCT             : loss=2.7727  dissim=0.2930
+    Trajectory (t, pairwise_euclidean, dissim):
+      t=0: euc=0.0691  dissim=0.1773
+      t=1: euc=0.0809  dissim=0.2380
+      t=2: euc=0.0979  dissim=0.3067
+      t=3: euc=0.1205  dissim=0.3329
+      t=4: euc=0.1487  dissim=0.3395
+  LINEAR+SharedNoise    : loss=3.3539  dissim=0.0014 <<< KEY: LINEAR+SharedNoise should NOT collapse if nonlinear amp is mechanism
+    Trajectory (t, pairwise_euclidean, dissim):
+      t=0: euc=0.0877  dissim=0.0131
+      t=1: euc=0.1209  dissim=0.0110
+      t=2: euc=0.1749  dissim=0.0062
+      t=3: euc=0.2472  dissim=0.0028
+      t=4: euc=0.3327  dissim=0.0014
+  LINEAR+AddNoise       : loss=2.8604  dissim=0.8999
+    Trajectory (t, pairwise_euclidean, dissim):
+      t=0: euc=0.3526  dissim=0.4151
+      t=1: euc=0.7434  dissim=0.7015
+      t=2: euc=1.4122  dissim=0.7877
+      t=3: euc=2.4605  dissim=0.8583
+      t=4: euc=3.9747  dissim=0.9450
+  LINEAR+NoCT           : loss=2.8092  dissim=0.0857
+    Trajectory (t, pairwise_euclidean, dissim):
+      t=0: euc=0.0841  dissim=0.0584
+      t=1: euc=0.1192  dissim=0.0833
+      t=2: euc=0.1758  dissim=0.0813
+      t=3: euc=0.2485  dissim=0.0830
+      t=4: euc=0.3328  dissim=0.0832
+  GELU+CT               : loss=14.5619  dissim=0.0021
+    Trajectory (t, pairwise_euclidean, dissim):
+      t=0: euc=0.3523  dissim=0.0073
+      t=1: euc=0.3671  dissim=0.0033
+      t=2: euc=0.5221  dissim=0.0019
+      t=3: euc=0.7496  dissim=0.0014
+      t=4: euc=0.9737  dissim=0.0010
+  LINEAR+CT             : loss=15.9223  dissim=0.0000
+    Trajectory (t, pairwise_euclidean, dissim):
+      t=0: euc=0.1006  dissim=0.0003
+      t=1: euc=0.1251  dissim=0.0002
+      t=2: euc=0.1854  dissim=0.0001
+      t=3: euc=0.2656  dissim=0.0001
+      t=4: euc=0.3432  dissim=0.0000
+
+------------------------------------------------------------------------
+  P1: NOISE MAGNITUDE SWEEP (SharedNoise)
+  Hypothesis: larger noise -> faster drift -> faster collapse
+------------------------------------------------------------------------
+  sigma=0.01: loss=2.7565  dissim=0.1061
+    t=0:  euc=0.0721  ->  t=T-1: euc=0.1446
+  sigma=0.05: loss=2.7536  dissim=0.0046
+    t=0:  euc=0.0721  ->  t=T-1: euc=0.1371
+  sigma=0.10: loss=2.8415  dissim=0.0015
+    t=0:  euc=0.0721  ->  t=T-1: euc=0.1367
+  sigma=0.20: loss=3.2017  dissim=0.0005
+    t=0:  euc=0.0721  ->  t=T-1: euc=0.1498
+  sigma=0.50: loss=20.1588  dissim=0.0001
+    t=0:  euc=0.0721  ->  t=T-1: euc=0.1656
+
+------------------------------------------------------------------------
+  P2: ASYMMETRIC BOTTLENECK (Ring-BPC)
+  Hypothesis: asymmetric communication should avoid collapse
+------------------------------------------------------------------------
+  RingBPC(bn=2,GELU)    : loss=3.1931  dissim=0.5114 <<< ASYMMETRIC WORKS
+    t=0:  euc=0.7615  ->  t=T-1: euc=5.0224
+  RingBPC(bn=3,GELU)    : loss=4.1776  dissim=0.4020 <<< ASYMMETRIC WORKS
+    t=0:  euc=1.2635  ->  t=T-1: euc=6.6828
+  RingBPC(bn=2,LINEAR)  : loss=3.4572  dissim=0.2303 <<< ASYMMETRIC WORKS
+    t=0:  euc=0.3969  ->  t=T-1: euc=3.3792
+  NoCT(GELU,baseline)   : loss=2.7727  dissim=0.2930
+    t=0:  euc=0.0691  ->  t=T-1: euc=0.1487
+  CT(GELU,baseline)     : loss=14.5619  dissim=0.0021
+    t=0:  euc=0.3523  ->  t=T-1: euc=0.9737
+
+========================================================================
+  MECHANISM VERIFICATION COMPLETE
+========================================================================
+  P0: If LINEAR+SharedNoise has HIGH dissim -> nonlinear amp CONFIRMED
+     If LINEAR+SharedNoise has LOW dissim  -> mechanism is different
+  P1: If dissim decreases with sigma -> drift magnitude controls collapse
+  P2: If RingBPC avoids collapse -> asymmetric communication is the solution
+========================================================================
+
+Results saved to mechanism_results.txt

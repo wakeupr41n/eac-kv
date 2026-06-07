@@ -1,0 +1,33 @@
+{
+  "architecture": "MultiAgentConsensus",
+  "n_agents": 5,
+  "d": 64,
+  "beta_critical": 0.0,
+  "consensus_sweep": {
+    "beta=0.0": {
+      "dissim_final": 0.007188200950622559,
+      "collapsed": true,
+      "regime": "Collapse"
+    },
+    "beta=0.1": {
+      "dissim_final": 0.0013290643692016602,
+      "collapsed": true,
+      "regime": "Collapse"
+    },
+    "beta=0.3": {
+      "dissim_final": 2.4199485778808594e-05,
+      "collapsed": true,
+      "regime": "Collapse"
+    },
+    "beta=0.5": {
+      "dissim_final": 1.7881393432617188e-07,
+      "collapsed": true,
+      "regime": "Collapse"
+    },
+    "beta=1.0": {
+      "dissim_final": 1.7881393432617188e-07,
+      "collapsed": true,
+      "regime": "Collapse"
+    }
+  }
+}

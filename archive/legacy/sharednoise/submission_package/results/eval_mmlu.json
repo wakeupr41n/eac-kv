@@ -1,0 +1,11 @@
+{
+  "model": "SmolLM3-3B",
+  "mmlu_subjects": {
+    "abstract_algebra": 0.39,
+    "computer_security": 0.67,
+    "high_school_physics": 0.44,
+    "professional_law": 0.4
+  },
+  "mmlu_avg": 0.475,
+  "hellaswag": 0.6
+}

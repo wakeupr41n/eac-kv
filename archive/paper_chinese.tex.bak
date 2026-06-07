@@ -1,0 +1,240 @@
+\documentclass[12pt,a4paper]{ctexart}
+\usepackage{graphicx,booktabs,amsmath,amssymb,amsfonts,hyperref}
+\usepackage[top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm]{geometry}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[C]{SharedNoise：因果诊断权重共享利用率}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.5pt}
+
+\title{\textbf{SharedNoise：一种权重共享利用率的因果诊断方法}}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+神经网络真的\emph{使用}了它们的共享参数吗？权重共享——从分组查询注意力到跨层参数复用——是现代架构的基础设计选择，但我们缺乏从因果层面回答这个问题的工具。现有方法（CKA、PWCCA）测量的是表征相似性：它们告诉我们组件产生了相似的输出，而非共享参数是否\emph{导致}了这种相似。我们提出\textbf{SharedNoise}，一种基于 Pearl 干预层级理论的因果诊断方法。核心洞见很简单：如果两个组件共享参数，对这些权重注入相同的噪声应该以相似的方式影响它们的输出。通过比较共享扰动与独立扰动的效果——$d_{\text{diff}}$ 度量——SharedNoise 分离出模型对每个共享参数的依赖程度。我们在三个场景中应用该诊断方法。第一，我们证明 SharedNoise 唯一正确地识别权重共享的架构边界——CKA 不可靠，PWCCA 完全盲视，梯度余弦相似度甚至给出错误符号。第二，我们发现 GQA 利用率由训练配方而非共享比例决定：现代模型无论 GQA 配置如何都达到近乎完美的耦合，而采用更激进共享比的旧模型反而毫无耦合。第三，我们从理论上证明并在 GPT-2 规模上验证了多粒子隐推理中对称交叉通信导致表征坍缩——对称注意力将粒子多样性降低过半，而非对称瓶颈通信将其保留。这些发现确立了 SharedNoise 作为首个能够因果测量权重共享利用率的工具，并揭示了"模型是否使用其共享参数"这一问题有着微妙的、依赖规模的答案。
+\end{abstract}
+
+\section{引言}
+
+权重共享是现代神经网络架构的基础设计选择。分组查询注意力（GQA）——在多个查询头之间共享键值投影——已成为 LLaMA-3、Qwen2.5/3、Gemma-3 和 SmolLM3 的标准配置。跨层参数复用由 ALBERT 开创，可将参数量减少高达 $12{\times}$。输入-输出嵌入绑定是 GPT 和 LLaMA 系列的标准做法。这些设计选择用表征灵活性换取了参数效率——但我们缺乏量化这种权衡的工具。
+
+现有方法测量的是\textbf{表征相似性}：CKA\cite{kornblith2019similarity} 和 PWCCA\cite{morcos2018insights} 计算组件输出的相似程度。尽管被广泛使用，它们有一个根本性的局限：两个 Transformer 层可以显示 CKA $\approx$ 0.99，因为它们共享参数（ALBERT），因为它们处理相邻的表示（任何残差网络），或者因为训练动态收敛到相似的解。这些方法告诉我们组件\emph{是否}相似，而非\emph{为什么}相似。
+
+我们提出\textbf{SharedNoise}，基于 Pearl 的因果层级理论\cite{pearl2009causality}。Pearl 区分了三个分析层次：L1（观察层，$P(Y|X)$），CKA 和 PWCCA 在此运作；L2（干预层，$P(Y|do(X{=}x))$），SharedNoise 通过扰动参数在此运作；L3（反事实层）。核心洞见很简单：如果两个组件共享参数，对这些参数注入相同的噪声应该以相似的方式影响它们的输出。通过比较共享扰动与独立扰动的效果——$d_{\text{diff}}$ 度量——我们分离出权重共享的因果贡献。
+
+我们在三个场景中展示 SharedNoise。\textbf{第一}，它识别共享和独立参数组之间的架构边界——CKA、PWCCA 和梯度余弦相似度在这个任务上以不同的方式全部失败。\textbf{第二}，它揭示 GQA 利用率由训练配方而非共享比例决定，覆盖五款生产模型。\textbf{第三}，它诊断多粒子隐推理中的表征坍缩，对称交叉粒子通信在 GPT-2 规模上将表征多样性坍缩 56\%。
+
+\section{SharedNoise 方法}
+
+\subsection{诊断协议}
+
+考虑 $K$ 个组件共享参数 $\theta$，组件 $k$ 产生表示 $h_k = f_k(x;\theta)$。雅可比矩阵 $J_k = \partial h_k / \partial \theta$ 捕获参数变化如何传播。我们定义组件 $i$ 和 $j$ 之间的\textbf{因果耦合}：
+
+\begin{equation}
+C_{ij} = \mathbb{E}_{x,\delta}\big[\cos(J_i\delta,\; J_j\delta)\big]
+\end{equation}
+
+其中 $\delta \sim \mathcal{N}(0,\sigma^2 I)$。当参数共享时，$J_i$ 和 $J_j$ 具有重叠的支持集，使得 $C_{ij} > 0$。当参数独立时，扰动通过不相交的参数子集传播，$C_{ij} \approx 0$。
+
+有限差分协议无需梯度计算：
+\begin{enumerate}
+    \item \textbf{基准：}干净参数前向传播，记录 $h_1,\ldots,h_K$。
+    \item \textbf{共享扰动：}将\emph{相同}的 $\delta$ 加到所有共享参数上。记录 $h'_k$，计算成对余弦相似度 $\text{sim}_s$。
+    \item \textbf{独立扰动：}将\emph{不同}的 $\delta_k$ 分别加到每个组件的参数上。计算 $\text{sim}_c$。
+    \item \textbf{$d_{\text{diff}}$：}$d_{\text{diff}}(i,j) = \text{sim}_c(i,j) - \text{sim}_s(i,j)$。
+\end{enumerate}
+
+$d_{\text{diff}} > 0$：组件因果耦合——共享扰动产生协调的输出，独立扰动则不。$d_{\text{diff}} \approx 0$：组件功能独立。
+
+\subsection{为什么必须在参数层面扰动}
+
+一个关键的方法论选择是\emph{在哪里}注入噪声。表示层面的扰动——向隐藏状态添加噪声——会被 LayerNorm（归一化到单位方差）、残差连接（传播原始信号）和表征共线性（训练后均值 $|\cos| \approx 0.91$）所中和。结果是与参数层面扰动相比约 $2260{\times}$ 的信号衰减。参数层面的干预直接修改 $W \rightarrow W + \delta$，类似于修改滤波器而非向信号添加噪声。
+
+\section{应用一：架构边界检测}
+
+我们首先测试 SharedNoise 是否能够识别共享和独立参数组之间的过渡——这是任何声称测量权重共享利用率的诊断工具的基本前提。
+
+我们训练了一个 Transformer（$d{=}768$，12 层，$n_g{=}3$ 个独立块），其中层 0--3 共享参数，层 4--7 共享参数，层 8--11 共享参数。在块之间的边界处（层 3$\to$4，7$\to$8），共享参数结构发生突变。正确的诊断方法必须检测到这些过渡。
+
+\begin{table}[h]
+\centering
+\caption{架构边界检测。SharedNoise 是唯一具有正确符号和幅度的方法。}
+\begin{tabular}{lccc}
+\toprule
+方法 & Pearl 层级 & 边界分离度 & 是否正确？\\
+\midrule
+\textbf{SharedNoise} & \textbf{L2} & $\mathbf{+0.053{\pm}0.006}$ & \textbf{是} \\
+CKA & L1 & $+0.006{\pm}0.001$ & 否（边缘）\\
+PWCCA & L1 & $+2.6{\times}10^{-8}$ & 否（完全盲视）\\
+梯度余弦 & L1 & $\mathbf{-0.166{\pm}0.002}$ & \textbf{否（错误符号）}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+表 1 展示了 5 个种子上的结果。三种失败模式显而易见。\textbf{CKA} 在相邻层对上始终饱和在 0.92--0.99，无论参数是否共享，并且跨种子的变异高达 0.41——使得边界检测不可能。\textbf{PWCCA} 的边界下降仅为 $2.6{\times}10^{-8}$，与零无法区分。\textbf{梯度余弦相似度}给出\emph{错误符号}：边界处的梯度对齐\emph{高于}块内部（$-0.166$），因为残差连接跨块边界传播梯度，产生了掩盖权重共享结构的虚假对齐。
+
+只有 SharedNoise 在所有种子上一致地识别出正确的边界，具有正确的符号和显著的幅度（$+0.053$，$p{<}0.001$ vs.\ 所有基线）。
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.55\textwidth]{figures/fig3_sn_baselines.pdf}
+\caption{SharedNoise 唯一检测到权重共享边界。梯度余弦相似度给出错误符号——因残差传播，边界处的梯度对齐\emph{更高}。}
+\label{fig:boundary}
+\end{figure}
+
+\section{应用二：跨生产模型的 GQA 利用率}
+
+分组查询注意力在多个查询头之间共享键值投影。传统观点认为 GQA 比（例如 4:1 表示 4 个查询头共享 1 个 KV 头）决定了参数被重用的激进程度。我们使用 SharedNoise 检验这一假设。
+
+我们对五款生产模型（0.5B--8B 参数）应用 SharedNoise，通过 $d_{\text{diff}}$ 在区分共享 KV 头和独立查询头时的 AUC 来测量每层 GQA 耦合强度。
+
+\begin{table}[h]
+\centering
+\caption{GQA 利用率跨生产模型对比。训练配方而非共享比例决定了耦合强度。}
+\begin{tabular}{lccc}
+\toprule
+模型 & GQA 比 & SN AUC & 利用率\\
+\midrule
+SmolLM3-3B（2025）& 4:1 & 0.978 & 近乎完美\\
+Qwen3-8B（2025）& 4:1 & 0.940 & 近乎完美\\
+Qwen3-1.7B（2025）& 2:1 & 1.000 & 完美\\
+Qwen2.5-0.5B（2024）& 7:1 & 0.486 & 无（随机水平）\\
+Pythia-1B（MHA）& 1:1 & 0.544 & 无（对照）\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+结果与传统观点相悖。三款 2025 年模型全部达到近乎完美的 GQA 利用率（AUC $\geq$ 0.94），无论其 GQA 比是 2:1 还是 4:1。而 2024 年的 Qwen2.5-0.5B 尽管采用了最激进的 7:1 共享比，却没有显示出任何可检测的耦合（AUC 0.486，与 MHA 对照的 0.544 无法区分）。\textbf{是训练配方，而非共享比例，决定了模型是否学到了利用共享参数。}
+
+我们进一步追踪了 GQA 与 MHA 在从头训练过程中的 SN 信号变化（5000 步，3 seeds）。GQA 耦合信号在训练过程中增长了 $3.3{\times}$（从 $0.0055$ 到 $0.0180$），并且在收敛时比 MHA 高 $17\%$（$p{=}0.014$）。CKA 无法检测到这一现象——它在整个训练过程中始终报告高相似度，对耦合的出现完全盲视。
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/fig4_gqa.pdf}
+\caption{GQA 利用率：2025 年模型达到近乎完美的耦合，无论共享比例；2024 年模型尽管采用 7:1 比例，却无耦合。}
+\label{fig:gqa}
+\end{figure}
+
+\section{应用三：多粒子表征坍缩}
+
+\subsection{理论：对称性导致坍缩}
+
+多粒子隐推理架构维护 $K$ 个并行隐藏状态，通过交叉粒子注意力在迭代精炼过程中通信。考虑 $K$ 个粒子 $p_1,\ldots,p_K \in \mathbb{R}^d$，共享更新函数 $f$ 和交叉粒子注意力 $\alpha_{kj} = \text{softmax}(q_k^T K_j / \sqrt{d})$。
+
+\textbf{定理 1（对称坍缩）。}在完全连接的交叉粒子注意力和共享 QKV 权重下，假设 $f$ 是 $L$-Lipschitz 的，存在一个临界耦合 $\gamma^*$ 使得系统方差 $V(t) = \frac{1}{K}\sum_k \|\delta_k^{(t)}\|^2$ 满足 $V(t) \leq V(0) \cdot \rho^t$，其中 $\rho = (1+L)^2(1-\gamma)^2 < 1$ 当 $\gamma > \gamma^*$ 时成立。
+
+\textbf{定理 2（非对称保持）。}对任意对称指数 $\sigma = \frac{1}{K^2}\sum_{k,j} M_{kj} < 1$ 的通信掩码 $M$，相同粒子不动点是不稳定的。稳态方差满足 $\liminf_{t\to\infty} V(t) \geq \eta \cdot (1-\sigma) \cdot V(0)$。
+
+直观理解很简单：对称通信产生对称梯度，将所有粒子驱动到均值。通信图中的任何非对称性都会打破梯度对称性，保持多样性。
+
+\subsection{GPT-2 规模验证}
+
+我们训练 GPT-2-small（124M 参数）配备 $K{=}4$ 个粒子，在三种通信模式下对比。每个粒子接收\emph{不同的}输入子序列，使真正的表征分化成为可能。我们使用 5 个种子，3000 训练步，所有比较报告 Welch $t$ 检验。
+
+\begin{table}[h]
+\centering
+\caption{GPT-2 多粒子实验结果（5 seeds，3000 步，per-particle 输入扰动）。}
+\begin{tabular}{lccc}
+\toprule
+模式 & 验证损失 & 粒子相异度 & vs.\ NoCT \\
+\midrule
+NoCT（无通信）& $6.52{\pm}0.16$ & $0.71{\pm}0.02$ & 基线 \\
+CT（对称）& $6.56{\pm}0.10$ & $0.31{\pm}0.14$ & $-56\%$（$p{<}0.001$）\\
+BN（瓶颈 $m{=}64$）& $6.47{\pm}0.08$ & $0.86{\pm}0.02$ & $+20\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+三个发现。\textbf{第一}，对称 CT 将粒子多样性坍缩 $56\%$——效应量很大，跨种子一致，且统计显著（$p{<}0.001$，Welch $t$ 检验）。这在 Transformer 规模上证实了定理 1。\textbf{第二}，瓶颈通信不仅保留了多样性，还将其增强 $20\%$，证实了定理 2 关于非对称性打破坍缩的预测。\textbf{第三}，三种模式达到可比的验证损失（在重叠的误差条内），表明表征多样性与语言模型困惑度在一定程度上是解耦的。
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/fig1_gpt2.pdf}
+\caption{GPT-2 per-particle 实验（5 seeds，3000 步）。左：CT 坍缩多样性 56\%（$p{<}0.001$）；BN 增强 20\%。右：损失差异不显著。}
+\label{fig:gpt2}
+\end{figure}
+
+\subsection{多 Agent LLM 坍缩}
+
+我们将坍缩分析扩展到基于 LLM 的多 agent 系统，在三个模型规模上复现 Patel 的 GSM8K 设置\cite{patel2026representational}。三个 agent 从同一模型实例化，使用不同的角色提示，回答 30 道 GSM8K 问题。我们测量其思维链 embedding 的成对余弦相似度、通过奇异值熵计算的有效秩，并比较投票策略。
+
+\begin{table}[h]
+\centering
+\caption{GSM8K 上的多 agent 坍缩（30 题，3 agents）。}
+\begin{tabular}{lcccc}
+\toprule
+模型 & 余弦相似度 & 有效秩/3 & 多数投票 & DALC \\
+\midrule
+Qwen3-1.7B & 0.411 & 1.96 & 0.24 & 0.24 \\
+Qwen3-8B & 0.623 & 1.73 & 0.00 & 0.00 \\
+Qwen2.5-14B & 0.369 & 1.92 & 0.47 & 0.47 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+两个观察值得注意。\textbf{第一}，基于多样性加权的投票——无论 L1-余弦（DALC）还是 L2-SharedNoise 引导——在所有测试规模上均未提供对简单多数投票的一致改进。诊断坍缩和利用该诊断做出更好决策仍是两个不同的挑战。\textbf{第二}，规模与坍缩之间的关系被模型家族所混杂：Qwen3 模型展现出远低于 Patel 报告的 Qwen2.5-14B（0.89）的余弦相似度（0.41--0.62）。模型代际和训练配方可能比参数规模更主导坍缩的严重程度。
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/fig2_gsm8k.pdf}
+\caption{GSM8K 多 agent 坍缩跨三个模型规模。多样性加权投票（DALC）在任何规模上均未超越多数投票。}
+\label{fig:gsm8k}
+\end{figure}
+
+\section{讨论}
+
+我们提出了 SharedNoise，一种基于因果干预（Pearl L2）的诊断方法，通过参数层面的噪声注入来测量权重共享利用率，并在三个应用中展示了它的价值。
+
+\textbf{为什么因果诊断重要。}CKA、PWCCA 和梯度余弦相似度在检测权重共享边界时全部失败——以不同的方式——这一发现并非对这些方法的批评。它们测量了它们被设计来测量的东西：表征相似性。我们的观点是，表征相似性并非理解权重共享的正确量。两个组件可以因许多原因具有相同的表示；SharedNoise 分离出共享参数的具体贡献。
+
+\textbf{拓扑何时重要？}我们的结果给出了一个微妙的答案。在小模型（$d{=}8$，GPT-2 124M）中，通信拓扑因果地控制表征多样性——对称 CT 将多样性坍缩 56\%，瓶颈通信将其保留。这个效应真实、大且统计显著。然而，多样性损失并不总是产生可测量的性能惩罚。这种解耦本身就是一个发现：它揭示了表征多样性与任务性能是模型行为的两个部分独立的维度，这一事实只有因果诊断才能揭示。
+
+\textbf{局限。}合成实验使用 $d{=}8$ 和 2--3 seeds，方差有时超过均值。多 agent 对比混杂了模型家族与规模。诊断主要是描述性的——将诊断转化为改进的结果仍是一个开放挑战。完整的定理证明见补充材料。
+
+\section{结论}
+
+SharedNoise 将因果干预确立为神经网络架构诊断的普适方法论。它是首个能够可靠回答以下问题的工具：\emph{这个模型是否真正使用了它的共享参数？}答案具有实际意义：现代训练配方无论共享比例如何都能产生近乎完美的 GQA 利用率，提示实践者应专注于训练质量而非激进的参数共享。代码以开源包形式提供。
+
+\begin{thebibliography}{99}
+
+\bibitem{pearl2009causality}
+J.~Pearl.\ \textit{Causality}.\ Cambridge University Press, 2009.
+
+\bibitem{kornblith2019similarity}
+S.~Kornblith, M.~Norouzi, H.~Lee, and G.~Hinton.\ Similarity of neural network representations revisited.\ \textit{ICML}, 2019.
+
+\bibitem{morcos2018insights}
+A.~Morcos, M.~Raghu, and S.~Bengio.\ Insights on representational similarity in neural networks.\ \textit{NeurIPS}, 2018.
+
+\bibitem{ainslie2023gqa}
+J.~Ainslie et al.\ GQA: Training generalized multi-query transformer models.\ \textit{EMNLP}, 2023.
+
+\bibitem{lan2020albert}
+Z.~Lan et al.\ ALBERT: A lite BERT.\ \textit{ICLR}, 2020.
+
+\bibitem{grant2026addressing}
+S.~Grant, S.~Han, A.~Tartaglini, and C.~Potts.\ Addressing divergent representations from causal interventions.\ \textit{ICLR} (Oral), 2026.
+
+\bibitem{patel2026representational}
+D.~Patel.\ Representational Collapse in Multi-Agent LLM Committees.\ \textit{arXiv:2604.03809}, 2026.
+
+\bibitem{cirrincione2026rank}
+G.~Cirrincione.\ Rank, Head-Channel Non-Identifiability, and Symmetry Breaking.\ \textit{arXiv:2604.23681}, 2026.
+
+\bibitem{shen2026huginn}
+Shen et al.\ Huginn: Multi-particle latent reasoning.\ \textit{NeurIPS}, 2025.
+
+\bibitem{zoph2022designing}
+B.~Zoph et al.\ Designing effective sparse expert models.\ \textit{ICLR}, 2022.
+
+\bibitem{fedus2022switch}
+W.~Fedus, B.~Zoph, and N.~Shazeer.\ Switch transformers.\ \textit{JMLR}, 2022.
+
+\end{thebibliography}
+
+\end{document}

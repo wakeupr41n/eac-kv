@@ -1,0 +1,49 @@
+{
+  "CT(QKV,symmetric)": {
+    "vulnerability": 0.5,
+    "vulnerability_std": 0.0,
+    "vulnerability_level": "MEDIUM",
+    "regime": "Inactive",
+    "dissim": 1.4901161193847656e-07,
+    "da": 0.9999998509883881,
+    "warnings": [
+      "Baseline already collapsed (dissim=0.0000 < 0.05). Vulnerability score may be unreliable \u2014 system is already collapsed before probe injection.",
+      "ControlNoise has negligible effect. Cannot establish causal baseline. Score set to 0.5 (indeterminate)."
+    ]
+  },
+  "RingBPC(asymmetric)": {
+    "vulnerability": 0.5,
+    "vulnerability_std": 0.0,
+    "vulnerability_level": "MEDIUM",
+    "regime": "Inactive",
+    "dissim": 1.1920928955078125e-07,
+    "da": 0.9999998807907104,
+    "warnings": [
+      "Baseline already collapsed (dissim=0.0000 < 0.05). Vulnerability score may be unreliable \u2014 system is already collapsed before probe injection.",
+      "ControlNoise has negligible effect. Cannot establish causal baseline. Score set to 0.5 (indeterminate)."
+    ]
+  },
+  "AddNoise(asymmetric)": {
+    "vulnerability": 0.5,
+    "vulnerability_std": 0.0,
+    "vulnerability_level": "MEDIUM",
+    "regime": "Inactive",
+    "dissim": 2.2351741790771484e-08,
+    "da": 0.9999999776482582,
+    "warnings": [
+      "Baseline already collapsed (dissim=-0.0000 < 0.05). Vulnerability score may be unreliable \u2014 system is already collapsed before probe injection.",
+      "ControlNoise has negligible effect. Cannot establish causal baseline. Score set to 0.5 (indeterminate)."
+    ]
+  },
+  "NoCT(no_communication)": {
+    "vulnerability": 0.0,
+    "vulnerability_std": 0.0,
+    "vulnerability_level": "LOW",
+    "regime": "Inactive",
+    "dissim": 0,
+    "da": 0,
+    "warnings": [
+      "Baseline already collapsed (dissim=0.0000 < 0.05). Vulnerability score may be unreliable \u2014 system is already collapsed before probe injection."
+    ]
+  }
+}

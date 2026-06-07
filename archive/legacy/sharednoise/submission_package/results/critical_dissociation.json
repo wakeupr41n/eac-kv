@@ -1,0 +1,259 @@
+{
+  "qwen2.5-0.5b": {
+    "model": "Qwen2.5-0.5B",
+    "model_id": "Qwen/Qwen2.5-0.5B",
+    "nl": 24,
+    "nh": 14,
+    "n_kv": 2,
+    "gqa_ratio": 7,
+    "n_samples": 16,
+    "within_kv": {
+      "cka_mean": 0.6768116170451755,
+      "cka_std": 0.11030664265832095,
+      "dd_mean": -0.777435982539337,
+      "dd_std": 0.32098975441492994
+    },
+    "across_kv": {
+      "cka_mean": 0.6930608316799816,
+      "cka_std": 0.10881903540792622,
+      "dd_mean": -0.7773461628982047,
+      "dd_std": 0.32485666654003725
+    },
+    "dd_test": {
+      "t_stat": -0.006474004751280085,
+      "p_value": 0.9948351194559284,
+      "cohens_d": -0.00027814052479041036,
+      "auc": 0.5010468969333766
+    },
+    "cka_test": {
+      "t_stat": -3.4553708139853314,
+      "p_value": 0.0005600410842652672,
+      "cohens_d": -0.14830612589427436,
+      "auc": 0.4552685657596372
+    },
+    "dd_better_than_cka": true,
+    "strong_dissociation": false,
+    "per_layer": [
+      {
+        "layer": 0,
+        "within_dd_mean": -0.9810788929462433,
+        "across_dd_mean": -0.9899095734771417,
+        "within_cka_mean": 0.6072414155517306,
+        "across_cka_mean": 0.6179089594860466,
+        "dd_separation": 0.008830680530898416,
+        "cka_separation": -0.010667543934316015
+      },
+      {
+        "layer": 1,
+        "within_dd_mean": -0.9960009597596668,
+        "across_dd_mean": -0.9881855602167091,
+        "within_cka_mean": 0.6422099925222851,
+        "across_cka_mean": 0.6582118607297236,
+        "dd_separation": -0.007815399542957735,
+        "cka_separation": -0.01600186820743854
+      },
+      {
+        "layer": 2,
+        "within_dd_mean": -0.8986652592817942,
+        "across_dd_mean": -0.882484107297294,
+        "within_cka_mean": 0.7050453566369557,
+        "across_cka_mean": 0.7169896102681452,
+        "dd_separation": -0.01618115198450021,
+        "cka_separation": -0.01194425363118956
+      },
+      {
+        "layer": 3,
+        "within_dd_mean": -0.8438365156097072,
+        "across_dd_mean": -0.8311066756747207,
+        "within_cka_mean": 0.7966027515275138,
+        "across_cka_mean": 0.8053710776932386,
+        "dd_separation": -0.012729839934986442,
+        "cka_separation": -0.00876832616572476
+      },
+      {
+        "layer": 4,
+        "within_dd_mean": -0.8517341578290576,
+        "across_dd_mean": -0.8434586628359191,
+        "within_cka_mean": 0.7670227175667172,
+        "across_cka_mean": 0.7812825544756286,
+        "dd_separation": -0.00827549499313851,
+        "cka_separation": -0.014259836908911305
+      },
+      {
+        "layer": 5,
+        "within_dd_mean": -0.8467269405456526,
+        "across_dd_mean": -0.8441433809431536,
+        "within_cka_mean": 0.7401496682848249,
+        "across_cka_mean": 0.7583278989305302,
+        "dd_separation": -0.002583559602499008,
+        "cka_separation": -0.01817823064570534
+      },
+      {
+        "layer": 6,
+        "within_dd_mean": -0.827233027079187,
+        "across_dd_mean": -0.803784257219154,
+        "within_cka_mean": 0.7137754694336936,
+        "across_cka_mean": 0.7337378968997877,
+        "dd_separation": -0.02344876986003297,
+        "cka_separation": -0.019962427466094113
+      },
+      {
+        "layer": 7,
+        "within_dd_mean": -0.820345403360469,
+        "across_dd_mean": -0.8359474208091899,
+        "within_cka_mean": 0.7033116767803828,
+        "across_cka_mean": 0.724684842995235,
+        "dd_separation": 0.015602017448720917,
+        "cka_separation": -0.02137316621485219
+      },
+      {
+        "layer": 8,
+        "within_dd_mean": -0.8212885355931663,
+        "across_dd_mean": -0.8017923457795108,
+        "within_cka_mean": 0.6902293470643815,
+        "across_cka_mean": 0.7144076070007013,
+        "dd_separation": -0.01949618981365553,
+        "cka_separation": -0.024178259936319724
+      },
+      {
+        "layer": 9,
+        "within_dd_mean": -0.7857269548944065,
+        "across_dd_mean": -0.8277889350619243,
+        "within_cka_mean": 0.6903711167119798,
+        "across_cka_mean": 0.7134179588483305,
+        "dd_separation": 0.04206198016751783,
+        "cka_separation": -0.023046842136350665
+      },
+      {
+        "layer": 10,
+        "within_dd_mean": -0.8117006399801799,
+        "across_dd_mean": -0.7986425729278399,
+        "within_cka_mean": 0.6930616739250365,
+        "across_cka_mean": 0.71522313782147,
+        "dd_separation": -0.013058067052340028,
+        "cka_separation": -0.022161463896433475
+      },
+      {
+        "layer": 11,
+        "within_dd_mean": -0.8606389945461637,
+        "across_dd_mean": -0.8316325470805168,
+        "within_cka_mean": 0.6833808237598056,
+        "across_cka_mean": 0.7048300170168584,
+        "dd_separation": -0.029006447465646845,
+        "cka_separation": -0.021449193257052857
+      },
+      {
+        "layer": 12,
+        "within_dd_mean": -0.8344492506058443,
+        "across_dd_mean": -0.8300248895372663,
+        "within_cka_mean": 0.6689737261760802,
+        "across_cka_mean": 0.6919122167995998,
+        "dd_separation": -0.00442436106857802,
+        "cka_separation": -0.022938490623519603
+      },
+      {
+        "layer": 13,
+        "within_dd_mean": -0.8165921212307045,
+        "across_dd_mean": -0.8125893786853674,
+        "within_cka_mean": 0.6586580397117705,
+        "across_cka_mean": 0.6835858469106713,
+        "dd_separation": -0.004002742545337057,
+        "cka_separation": -0.024927807198900753
+      },
+      {
+        "layer": 14,
+        "within_dd_mean": -0.7395226341627893,
+        "across_dd_mean": -0.7323793917514232,
+        "within_cka_mean": 0.6247641117799849,
+        "across_cka_mean": 0.6483327618667057,
+        "dd_separation": -0.007143242411366102,
+        "cka_separation": -0.02356865008672082
+      },
+      {
+        "layer": 15,
+        "within_dd_mean": -0.8715629144793465,
+        "across_dd_mean": -0.838778515859526,
+        "within_cka_mean": 0.6283485882339024,
+        "across_cka_mean": 0.6540798143464692,
+        "dd_separation": -0.03278439861982052,
+        "cka_separation": -0.02573122611256684
+      },
+      {
+        "layer": 16,
+        "within_dd_mean": -0.7275876203840155,
+        "across_dd_mean": -0.7511361746203002,
+        "within_cka_mean": 0.6286982006969906,
+        "across_cka_mean": 0.6555755320860415,
+        "dd_separation": 0.02354855423628477,
+        "cka_separation": -0.026877331389050907
+      },
+      {
+        "layer": 17,
+        "within_dd_mean": -0.7295074744948319,
+        "across_dd_mean": -0.7483232488323536,
+        "within_cka_mean": 0.6359902638055029,
+        "across_cka_mean": 0.6606764185185335,
+        "dd_separation": 0.018815774337521685,
+        "cka_separation": -0.024686154713030595
+      },
+      {
+        "layer": 18,
+        "within_dd_mean": -0.7531683741226083,
+        "across_dd_mean": -0.7184214895325047,
+        "within_cka_mean": 0.6430752000638417,
+        "across_cka_mean": 0.6637070823688896,
+        "dd_separation": -0.034746884590103555,
+        "cka_separation": -0.020631882305047977
+      },
+      {
+        "layer": 19,
+        "within_dd_mean": -0.7526331125270753,
+        "across_dd_mean": -0.7693914175033569,
+        "within_cka_mean": 0.6409674836766153,
+        "across_cka_mean": 0.6589540650649947,
+        "dd_separation": 0.016758304976281613,
+        "cka_separation": -0.017986581388379386
+      },
+      {
+        "layer": 20,
+        "within_dd_mean": -0.6420657883531281,
+        "across_dd_mean": -0.6401413438689648,
+        "within_cka_mean": 0.643735720997765,
+        "across_cka_mean": 0.656167137379549,
+        "dd_separation": -0.0019244444841632902,
+        "cka_separation": -0.012431416381784022
+      },
+      {
+        "layer": 21,
+        "within_dd_mean": -0.6429306001491135,
+        "across_dd_mean": -0.7129669156761802,
+        "within_cka_mean": 0.7121889832473937,
+        "across_cka_mean": 0.7142075038686091,
+        "dd_separation": 0.07003631552706668,
+        "cka_separation": -0.002018520621215436
+      },
+      {
+        "layer": 22,
+        "within_dd_mean": -0.6187007370449248,
+        "across_dd_mean": -0.621874247506565,
+        "within_cka_mean": 0.7329858044783274,
+        "across_cka_mean": 0.7275414369544204,
+        "dd_separation": 0.003173510461640161,
+        "cka_separation": 0.005444367523906979
+      },
+      {
+        "layer": 23,
+        "within_dd_mean": -0.18476667196401172,
+        "across_dd_mean": -0.20140485686002946,
+        "within_cka_mean": 0.5926906764507294,
+        "across_cka_mean": 0.5743267219893786,
+        "dd_separation": 0.016638184896017733,
+        "cka_separation": 0.01836395446135075
+      }
+    ]
+  },
+  "gpt2-mha-control": {
+    "dd_mean": -0.4874684128797416,
+    "dd_std": 0.2880558663145159
+  }
+}

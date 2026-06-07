@@ -1,0 +1,14 @@
+RingBPC at d=32 with scaled bn_dim
+==================================================
+  bn= 2: loss=7.0550  drift_align=0.5027  dissim=0.4995  DIVERSE
+  bn= 4: loss=15.0497  drift_align=0.8613  dissim=0.1385  DIVERSE
+  bn= 6: loss=16.0094  drift_align=0.9481  dissim=0.0517  INTERMED
+  bn= 8: loss=16.7437  drift_align=0.8740  dissim=0.1262  DIVERSE
+  bn=10: loss=14.8916  drift_align=0.7202  dissim=0.2797  DIVERSE
+  bn=12: loss=16.8988  drift_align=0.4908  dissim=0.5091  DIVERSE
+  bn=16: loss=15.5675  drift_align=0.7252  dissim=0.2747  DIVERSE
+
+Also test larger K for RingBPC at d=32
+  K=3: loss=14.5133  drift_align=0.8676  dissim=0.1317  DIVERSE
+  K=5: loss=14.8916  drift_align=0.7202  dissim=0.2797  DIVERSE
+  K=8: loss=15.0506  drift_align=0.7788  dissim=0.2206  DIVERSE

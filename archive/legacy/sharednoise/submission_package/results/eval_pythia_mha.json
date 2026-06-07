@@ -1,0 +1,12 @@
+{
+  "model": "Pythia-1B",
+  "architecture": "MHA (no weight sharing between heads)",
+  "nl": 16,
+  "nh": 8,
+  "dm": 2048,
+  "within_nearby_mean": 0.017724124007285215,
+  "across_far_mean": 0.020823051520468046,
+  "auc": 0.5435897435897435,
+  "p": 0.6202864917039941,
+  "interpretation": "No KV-group coupling detected (MHA has independent heads). SN correctly identifies absence of weight sharing."
+}

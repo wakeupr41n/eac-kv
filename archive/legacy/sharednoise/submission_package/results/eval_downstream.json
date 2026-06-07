@@ -1,0 +1,9 @@
+{
+  "model": "SmolLM3-3B",
+  "hellaswag_base_acc": 0.0,
+  "gqa_auc": 0.977885608900423,
+  "gqa_p": 7.869962450417184e-110,
+  "gqa_within_mean": 0.0011225038782440072,
+  "gqa_across_mean": 0.026114872287543417,
+  "gqa_detected": true
+}

@@ -1,0 +1,28 @@
+========================================================================
+  SPLIT-INFORMATION TASK
+  Each particle k gets dimensions [k*d/K : (k+1)*d/K] of input
+  Task requires combining info across particles via communication
+========================================================================
+
+--- d=6, K=6 (each particle gets 1 dimension!) ---
+  Mode                   Loss  drift_align   dissim   info_gap          State
+------------------------------------------------------------------------
+  NoCT                 2.7710      -0.1046   1.1677     0.0148        DIVERSE <<< No communication: should FAIL
+  CT(QKV)             14.5670       0.1409   0.8602    25.0770        DIVERSE
+  SharedNoise          2.8251       0.9990   0.0014     5.3559      COLLAPSED
+  AddNoise             2.7825      -0.0348   1.0331     0.3459        DIVERSE
+  RingBPC(bn=2)        2.9491       0.3448   0.6531    10.7285        DIVERSE <<< Asymmetric works?
+  RingBPC(bn=3)        3.1840       0.0794   0.9192    16.3291        DIVERSE <<< Asymmetric works?
+
+========================================================================
+  KEY QUESTION:
+  With split input: NoCT should FAIL (can't share missing dims)
+  RingBPC should succeed (ring passes missing info) AND stay diverse
+  CT should succeed at task BUT collapse (dissim->0)
+  If RingBPC loss < NoCT loss AND dissim > 0.1: ASYMMETRIC COMMUNICATION
+  provides real coordination benefit without collapse.
+  info_gap measures how well the mean particle captures the full input
+  (lower info_gap = better information integration across particles)
+========================================================================
+
+Results saved to split_info_results.txt

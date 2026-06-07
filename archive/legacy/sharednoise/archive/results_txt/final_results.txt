@@ -1,0 +1,94 @@
+========================================================================
+  FINAL EXPERIMENTS: Isolating QKV Harm from Symmetry Harm
+  d=6, K=5, T=5, lr=0.02, 50 steps/config, 3 seeds
+========================================================================
+
+------------------------------------------------------------------------
+  GROUP 0: BASELINES
+------------------------------------------------------------------------
+  NoCT              : loss=2.7790+-0.0164  dissim=0.1287+-0.1179  grad_sim=1.0000
+  CT(symmetric)     : loss=13.0806+-4.5591  dissim=0.0013+-0.0009  grad_sim=1.0000
+  Ring              : loss=12.8831+-4.0859  dissim=0.0788+-0.0531  grad_sim=1.0000
+  DAG               : loss=12.2464+-4.3064  dissim=0.0341+-0.0324  grad_sim=1.0000
+  Star              : loss=13.0734+-4.4076  dissim=0.0555+-0.0397  grad_sim=1.0000
+
+------------------------------------------------------------------------
+  GROUP 1: ISOLATE SYMMETRY FROM QKV
+  H1: Any symmetric communication collapses (QKV is innocent)
+------------------------------------------------------------------------
+  MeanPool(sym,noQKV)     : loss=11.1371+-4.8028  dissim=0.0001+-0.0001  grad_sim=1.0000
+  LinearAttn(noSoftmax)   : loss=13.2676+-4.4860  dissim=0.0039+-0.0040  grad_sim=1.0000
+  GatedSum(V-only,noQK)   : loss=14.0825+-3.4538  dissim=0.0003+-0.0001  grad_sim=1.0000
+
+------------------------------------------------------------------------
+  GROUP 2: ISOLATE NOISE FROM COMMUNICATION
+  H2: BN works via noise injection, not communication
+  H4: Learned BN reintroduces collapse
+------------------------------------------------------------------------
+  AddNoise(indep)     : loss=2.7742+-0.0244  dissim=0.9566+-0.1227  grad_sim=1.0000
+  SharedNoise(sym)    : loss=2.8090+-0.0387  dissim=0.0041+-0.0023  grad_sim=1.0000
+  FixedBPC(bn=2)      : loss=3.5705+-1.0949  dissim=0.0193+-0.0136  grad_sim=1.0000
+  FixedBPC(bn=3)      : loss=5.7455+-3.9781  dissim=0.0069+-0.0070  grad_sim=1.0000
+  LearnedBPC(bn=2)    : loss=3.9684+-0.7292  dissim=0.0005+-0.0001  grad_sim=1.0000
+  LearnedBPC(bn=3)    : loss=13.3028+-6.1001  dissim=0.0001+-0.0001  grad_sim=1.0000
+
+------------------------------------------------------------------------
+  GROUP 3: LEARNED BOTTLENECK DIMENSION SWEEP
+------------------------------------------------------------------------
+  m=0: loss=2.7790+-0.0164  dissim=0.1287+-0.1179  grad_sim=1.0000
+  m=1: loss=3.4364+-0.5779  dissim=0.0053+-0.0050  grad_sim=1.0000
+  m=2: loss=3.9684+-0.7292  dissim=0.0005+-0.0001  grad_sim=1.0000
+  m=3: loss=13.3028+-6.1001  dissim=0.0001+-0.0001  grad_sim=1.0000
+  m=4: loss=7.9541+-6.0773  dissim=0.0009+-0.0006  grad_sim=1.0000
+  m=5: loss=7.8249+-5.5003  dissim=0.0019+-0.0017  grad_sim=1.0000
+  m=6: loss=6.3753+-3.7160  dissim=0.0028+-0.0030  grad_sim=1.0000
+
+------------------------------------------------------------------------
+  GROUP 4: K SCALING (NoCT vs CT vs MeanPool vs LearnedBN)
+------------------------------------------------------------------------
+  --- K=2 ---
+    NoCT      : loss=2.7721  dissim=0.4099  grad_sim=1.0000
+    CT        : loss=13.1441  dissim=0.0048  grad_sim=1.0000
+    MeanPool  : loss=4.6170  dissim=0.0002  grad_sim=1.0000
+    LearnedBN : loss=3.1129  dissim=0.0023  grad_sim=1.0000
+  --- K=3 ---
+    NoCT      : loss=2.7766  dissim=0.4089  grad_sim=1.0000
+    CT        : loss=14.3024  dissim=0.0117  grad_sim=1.0000
+    MeanPool  : loss=4.1250  dissim=0.0001  grad_sim=1.0000
+    LearnedBN : loss=3.2406  dissim=0.0010  grad_sim=1.0000
+  --- K=5 ---
+    NoCT      : loss=2.7727  dissim=0.2930  grad_sim=1.0000
+    CT        : loss=14.5619  dissim=0.0021  grad_sim=1.0000
+    MeanPool  : loss=4.7192  dissim=0.0001  grad_sim=1.0000
+    LearnedBN : loss=3.2438  dissim=0.0006  grad_sim=1.0000
+  --- K=8 ---
+    NoCT      : loss=2.7732  dissim=0.3119  grad_sim=1.0000
+    CT        : loss=14.0480  dissim=0.0055  grad_sim=1.0000
+    MeanPool  : loss=4.2285  dissim=0.0001  grad_sim=1.0000
+    LearnedBN : loss=3.1344  dissim=0.0012  grad_sim=1.0000
+
+------------------------------------------------------------------------
+  GROUP 5: EXTENDED TRAINING (100 steps)
+------------------------------------------------------------------------
+  CT(100)             : loss=15.4258  dissim=0.0048  grad_sim=1.0000
+  NoCT(100)           : loss=2.7720  dissim=0.1910  grad_sim=1.0000
+  MeanPool(100)       : loss=4.8472  dissim=0.0001  grad_sim=1.0000
+  LinearAttn(100)     : loss=14.0564  dissim=0.0236  grad_sim=1.0000
+  GatedSum(100)       : loss=13.0093  dissim=0.0002  grad_sim=1.0000
+  LearnedBN(m=2,100)  : loss=3.2616  dissim=0.0026  grad_sim=1.0000
+
+========================================================================
+  EXPERIMENTS COMPLETE
+========================================================================
+
+  Decision Tree:
+  H1 (symmetry vs QKV): MeanPool vs LinearAttn vs GatedSum
+    - All 3 collapse+bad_loss   -> any symmetric mixing harmful
+    - Only QKV modes collapse   -> QKV specifically harmful
+  H2 (noise vs communication): AddNoise vs FixedBPC vs LearnedBPC
+    - AddNoise ~ BPC            -> BN is just noise injection
+    - BPC < AddNoise in loss    -> BN does real communication
+  H4 (learned reintroduces collapse): FixedBPC vs LearnedBPC
+    - LearnedBPC collapses      -> learning kills BN, need explicit anti-symmetry reg
+    - LearnedBPC stays diverse  -> BN is a robust solution
+========================================================================

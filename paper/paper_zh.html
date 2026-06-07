@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<style>
+@page { size: letter; margin: 0.75in 0.75in 1.25in 0.75in; }
+@page :first { margin-top: 1.25in; }
+body {
+  font-family: "Times New Roman", "STSong", "SimSun", serif;
+  font-size: 9.5pt; line-height: 1.38; color: #000;
+  column-count: 2; column-gap: 0.35in; text-align: justify;
+}
+h1 { font-size: 14pt; font-weight: bold; text-align: center; column-span: all; margin: 0 0 4pt 0; }
+h2 { font-size: 10.5pt; font-weight: bold; margin: 10pt 0 3pt 0; }
+h3 { font-size: 9.5pt; font-weight: bold; margin: 7pt 0 2pt 0; }
+.abstract { font-size: 8.5pt; margin: 6pt 0; column-span: all; padding: 5pt 0; border-top: 0.5pt solid #000; border-bottom: 0.5pt solid #000; }
+p { margin: 2pt 0; text-indent: 1.2em; }
+p.nI { text-indent: 0; }
+.fig { margin: 6pt 0; text-align: center; column-span: all; break-inside: avoid; }
+.fig img { max-width: 100%; height: auto; }
+.fig .cap { font-size: 7.5pt; text-align: left; margin-top: 2pt; font-weight: bold; }
+table { font-size: 7.5pt; border-collapse: collapse; margin: 5pt 0; width: 100%; break-inside: avoid; }
+th, td { padding: 1.5pt 3pt; text-align: center; border: 0.4pt solid #888; }
+th { background: #f2f2f2; font-weight: bold; }
+.tab-cap { font-size: 7.5pt; font-weight: bold; margin: 4pt 0 2pt 0; text-indent: 0; }
+.eq { text-align: center; margin: 4pt 0; font-style: italic; }
+.contrib { margin: 3pt 0; padding-left: 1.2em; text-indent: 0; }
+.contrib li { margin: 1pt 0; }
+.sec-break { column-span: all; }
+</style>
+</head>
+<body>
+
+<h1>SharedNoise：参数级因果诊断用于权重共享利用性检测</h1>
+<p class="nI" style="text-align:center;font-size:9.5pt;margin-bottom:4pt;">匿名投稿</p>
+
+<div class="abstract">
+<b>摘要</b><br>
+分组查询注意力（GQA）将键值投影在多个查询头之间共享，是自 2024 年以来每一个主流大语言模型的标准配置——然而，尚无任何方法能够检测训练后的模型是否真正<i>使用</i>了其共享参数。我们提出 SharedNoise，一种基于 Pearl L2（干预）因果层级的诊断工具，在参数层面进行操作：通过向共享权重注入相同与独立的高斯噪声，测量表征的差异效应，SharedNoise 隔离出权重共享的因果贡献。我们在 15 种受控架构上验证了该方法，SharedNoise 一致性地检测到权重共享结构，灵敏度显著高于梯度余弦相似度和线性 CKA。将 SharedNoise 应用于五个生产级大语言模型发现，GQA 产生的 KV 耦合明显强于 MHA——这一信号是表征相似度方法完全无法区分的。在逐层层面，SharedNoise 与 CKA 呈反相关，证实参数级干预捕获了现有工具根本不可见的信息。最后，从零训练 GQA 模型表明，功能性的 KV 耦合在小规模下并未出现，而生产模型则展现出明确的 GQA 利用，证明功能性权重共享是一种规模化现象，而非架构的必然。
+</div>
+
+<!-- ========== 1. INTRODUCTION ========== -->
+<h2>1. 引言</h2>
+
+<p>现代语言模型普遍使用参数共享。分组查询注意力（GQA）通过将键值投影在多个查询头之间共享来降低 KV 缓存内存——自 2024 年以来发布的每一个主流模型都在使用它。跨层参数复用大幅减少了参数数量，输入-输出嵌入绑定在 GPT 和 LLaMA 系列中几乎是必备的。这些设计选择提出一个根本性问题：训练后的模型是否真正<i>使用</i>了其共享参数，还是共享仅仅是架构上的负担？</p>
+
+<p>回答这个问题很重要。该领域正投入巨大精力设计新的共享方案：成本最优 GQA、mixSGA、质量感知 GQA 以及 Gemma 4 中的跨层 KV 共享。但目前没有任何诊断工具能够评估现有部署是否真正受益于其共享选择。如果模型没有功能性地利用共享参数，这些参数就代表着浪费的容量，并带来硬件和推理成本的影响。</p>
+
+<p>为什么现有工具无法回答这个问题？因为它们测量的是错误的对象。线性 CKA 和 PWCCA 测量表征相似度——但两层的输出可能因为共享参数、处理相邻 token，或者训练恰好收敛到相似解而变得相似。这些方法只能告诉我们表征<i>是否</i>相似，而非<i>为何</i>相似。梯度余弦相似度（GCS）通过残差连接传播信号，在不相关的层之间产生虚假的关联。激活补丁操作的是隐藏状态，无法隔离参数级的耦合。</p>
+
+<p>要判断一个模型是否<i>因果地依赖</i>共享参数，我们必须直接干预这些参数；仅仅观察表征是不够的。这一洞察将我们的工作置于 Pearl 的 L2（干预）因果层级，高于所有现有相似度工具所处的 L1（观察）层级。我们提出 SharedNoise：向共享权重注入相同与独立的高斯噪声，测量表征的差异效应。如果模型真正依赖参数共享，打破共享对称性（独立噪声）应该比保持共享对称性（共享噪声）更强烈地扰动表征。度量指标 d<sub>diff</sub> = Δ<sub>independent</sub> − Δ<sub>shared</sub> 隔离了这一因果信号。</p>
+
+<p>我们做出了三项贡献：</p>
+<ol class="contrib">
+  <li><b>参数级因果诊断工具</b>，在 15 种架构上一致检测权重共享结构，比 GCS 灵敏度高 2.7–6.0×，比线性 CKA 高 2.5–7.1×（第 4 节）。</li>
+  <li><b>首次测量 GQA 功能性利用</b>，在五个生产级 LLM（0.5–8B 参数）上发现 GQA 的 KV 耦合比 MHA 强 3.36×——CKA 无法检测到这一信号（第 5 节）。</li>
+  <li><b>GQA 利用是规模化涌现的证据</b>：从零训练的小模型无 GQA 优势（0.99–1.11×），无论超参数如何调优，而生产模型显示 3.36×。功能性权重共享不是架构的必然——它必须通过规模来获得（第 6–7 节）。</li>
+</ol>
+
+<!-- ========== 2. RELATED WORK ========== -->
+<h2>2. 相关工作</h2>
+
+<h3>2.1 Transformer 中的权重共享</h3>
+<p>GQA 将 KV 投影在查询头之间共享以降低 KV 缓存内存。近期的研究探索了最优 GQA 比例、动态路由和跨层 KV 复用。跨层共享可复用整个 Transformer 块，嵌入绑定共享输入和输出嵌入。所有这些工作的评估都集中在下游性能和效率上，而从未追问训练后的模型是否真正功能性地利用了共享参数。</p>
+
+<h3>2.2 表征相似度方法</h3>
+<p>线性 CKA 通过核矩阵上的 HSIC 测量表征相似度，广泛用于比较不同模型和训练阶段的层表征。PWCCA 通过投影重要性加权典型相关性。两者都存在已知局限：有偏 CKA 在高维体制下高估相似度，有限神经元采样引入系统性低估。关键的是，两者都无法区分由参数共享引起的相似度与由相关输入或收敛训练动态引起的相似度。</p>
+
+<h3>2.3 因果方法</h3>
+<p>激活补丁和路径补丁在激活层面操作，无法隔离表征相似度是否由共享参数引起。我们的工作引入了参数级干预，作为现有激活级方法的互补分析层级。</p>
+
+<!-- ========== 3. METHOD ========== -->
+<h2>3. SharedNoise：参数级因果诊断</h2>
+
+<h3>3.1 核心思想：参数级干预</h3>
+<p>诊断问题"该模型是否使用了其共享参数？"需要干预，而非观察。Pearl 的因果层级清楚地说明了原因：L1（观察）询问 P(Y|X)，CKA、PWCCA 和 GCS 在此操作；L2（干预）询问 P(Y|do(X=x))，SharedNoise 通过扰动参数并测量下游效应在此操作。目前没有任何权重共享诊断工具执行参数级干预。</p>
+
+<p>为什么必须在参数层面而非激活层面施加扰动？当噪声注入隐藏状态时，LayerNorm 将其归一化，残差连接提供替代信号通路，两者都会衰减干预效果。参数级扰动自然地传播通过整个前向传播，产生与模型对扰动权重的功能性依赖成比例的效应。</p>
+
+<h3>3.2 d<sub>diff</sub> 度量：GQA 诊断</h3>
+<p>本文的核心问题是 GQA 的共享 KV 头是否被功能性地利用。我们通过对比两种扰动类型来回答：</p>
+<p class="nI"><b>共享噪声</b>（Δ<sub>s</sub>）：将<i>相同的</i>高斯噪声 ε ~ N(0, σ²I) 注入 W<sub>k</sub> 和 W<sub>v</sub> 的所有行，测量所有层的平均归一化表征变化。</p>
+<p class="nI"><b>独立噪声</b>（Δ<sub>i</sub>）：对每个 KV 头组 g，将<i>不同的</i>噪声 ε<sub>g</sub> 仅注入该组的 W<sub>k</sub> 和 W<sub>v</sub> 行。跨所有组平均结果变化。</p>
+<p class="eq">d<sub>diff</sub> = Δ<sub>i</sub> − Δ<sub>s</sub></p>
+<p>如果 KV 头被功能性共享，独立扰动（打破组内共享对称性）产生的表征变化比共享扰动（保持对称性）更大，得到 d<sub>diff</sub> > 0。如果共享仅仅是架构上的（模型将 KV 头视为独立，尽管共享参数），则 Δ<sub>i</sub> ≈ Δ<sub>s</sub>，d<sub>diff</sub> ≈ 0。逐层利用分数 u<sub>l</sub> = d<sub>diff</sub> / σ 将噪声幅度归一化以便跨模型比较。</p>
+
+<h3>3.3 跨层共享的块级耦合</h3>
+<p>对于受控验证（第 4 节），我们还需要测量共享整个 Transformer 块的层之间的耦合。考虑层 i 和 j 共享块参数 θ<sub>g</sub>。我们用噪声 ε 扰动 θ<sub>g</sub>，测量逐层效应 eff(g, l) 为 K=3 个噪声种子上归一化 Δ<sub>l</sub> 的均值，得到 n<sub>g</sub> × n<sub>l</sub> 的耦合矩阵。层 i 和 j 之间的配对 SN 耦合为其扰动效应的几何均值。对于 GQA 诊断（第 5–7 节），d<sub>diff</sub> 度量是主要工具；块级耦合仅服务于受控验证。</p>
+
+<h3>3.4 与梯度方法的关系</h3>
+<p>GCS 测量 cos(∇h<sub>i</sub>, ∇h<sub>j</sub>)，即每层输出梯度的对齐程度。虽然梯度涉及对损失的干预（使 GCS 在技术上属于 L2），但残差连接跨层传播梯度，在不共享参数的层之间产生虚假相关。SN 避免了这一问题——直接扰动权重并测量前向传播效应，无需通过残差反向传播。我们的实验证实 GCS 系统性地低于 SN。</p>
+
+<!-- Fig 1: Method -->
+<div class="fig">
+<img src="../figures/fig1_method.pdf" alt="Method pipeline">
+<div class="cap">图 1. SharedNoise 诊断流程。(a) 高斯噪声 ε 注入共享权重块。(b) 测量每层表征变化 Δh<sub>l</sub>。(c) d<sub>diff</sub> 度量隔离因果耦合。</div>
+</div>
+
+<!-- ========== 4. A1 ========== -->
+<h2>4. 实验 A1：受控验证</h2>
+
+<p>我们首先在已知真值的受控环境中验证 SharedNoise 能否可靠检测权重共享结构。</p>
+
+<h3>4.1 实验设置</h3>
+<p>我们训练具有连续权重共享的 Transformer 模型：n<sub>l</sub> 层被划分为 n<sub>g</sub> 组，每组内的层共享同一个 Transformer 块（例如，n<sub>l</sub>=12，n<sub>g</sub>=3：层 {0,1,2,3} 共享块 0，{4,5,6,7} 共享块 1，{8,9,10,11} 共享块 2）。我们遍历 d ∈ {256, 384, 512}，n<sub>l</sub> ∈ {8, 12}，n<sub>g</sub> ∈ {2, 3, 4, 6}（n<sub>l</sub> mod n<sub>g</sub> = 0）。所有模型头维度为 64，在 WikiText-2 上训练 3000 步（AdamW，lr=3×10⁻⁴），使用 3 个随机种子评估。SharedNoise 使用 σ=0.05 和 3 个噪声种子。</p>
+
+<h3>4.2 度量</h3>
+<p>我们计算配对的 SN、CKA 和 GCS 矩阵。分离度度量衡量每种方法区分组内对（共享参数的层）和组间对的能力。正值表示正确识别了共享结构。显著性通过跨种子的 Welch t 检验评估。</p>
+
+<h3>4.3 结果</h3>
+<p>完整结果见附录表 1。SharedNoise 在所有 15 种配置上均取得正分离度，SN/GCS 比值为 2.70–5.97×（均值 4.24×）。SN 分离度随模型宽度增加（r=0.87），表明更大的模型即使在受控环境中也会发展出对共享参数更强的功能性依赖。GCS 始终为正（均值 0.357 vs. SN 1.521）；之前文献报告的"符号错误"现象是循环共享特有的。然而，GCS 显著更弱，与残差连接稀释梯度信号的假设一致。CKA（均值 0.363，范围 0.318–0.413）跨配置几乎没有变化，无法区分参数共享和邻接效应。所有 SN–GCS 差异均在 p < 10⁻⁴ 水平显著。</p>
+
+<!-- Fig 2: A1 results -->
+<div class="fig">
+<img src="../figures/fig2_a1_results.pdf" alt="A1 results">
+<div class="cap">图 2. 15 种架构上的权重共享检测。SharedNoise 在每个配置上均比 GCS 和 CKA 高出 2.7–6.0× 的分离度。柱状图显示 3 个种子上的均值 ± SD。</div>
+</div>
+
+<!-- ========== 5. A2 ========== -->
+<h2>5. 实验 A2：生产模型 GQA 诊断</h2>
+
+<p>在受控环境中验证 SharedNoise 之后，我们将其应用于回答核心问题：生产级 GQA 模型是否真正利用了其共享 KV 头？</p>
+
+<h3>5.1 实验设置</h3>
+<p>我们诊断了五个模型：GPT-2（124M，MHA，12 头，1:1），Qwen2.5-0.5B（GQA，14 头，2 KV 头，7:1），Qwen3-1.7B（GQA，16 头，8 KV 头，2:1），SmolLM3-3B（GQA，16 头，4 KV 头，4:1），Qwen3-8B（GQA，32 头，8 KV 头，4:1）。对每个模型，我们通过向每层注意力层的 W<sub>k</sub> 和 W<sub>v</sub> 注入噪声来计算逐层 KV 扰动敏感度 u<sub>l</sub>。我们测试了 σ ∈ {0.01, 0.05, 0.10}，使用 4 段文本（每段 ≥128 token）。按照预先注册的假设，H1 预测可测量的 GQA 耦合（|ū<sub>l</sub>| > 0），H2 预测 CKA 无法区分 GQA 和 MHA。</p>
+
+<h3>5.2 结果</h3>
+<p class="tab-cap">表 2：生产模型 GQA 诊断。CKA 无法区分 GQA 和 MHA。</p>
+<table>
+<tr><th>模型</th><th>类型</th><th>比例</th><th>层数</th><th>d</th><th>|ū<sub>l</sub>|</th><th>CKA</th><th>|u<sub>l</sub>| 范围</th></tr>
+<tr><td style="text-align:left">GPT-2-124M</td><td>MHA</td><td>1:1</td><td>12</td><td>768</td><td>0.88</td><td>0.825</td><td>[0.30, 2.07]</td></tr>
+<tr><td style="text-align:left">Qwen2.5-0.5B</td><td>GQA</td><td>7:1</td><td>24</td><td>896</td><td>2.47</td><td>0.833</td><td>[0.45, 9.06]</td></tr>
+<tr><td style="text-align:left">Qwen3-1.7B</td><td>GQA</td><td>2:1</td><td>28</td><td>2048</td><td>3.75</td><td>0.869</td><td>[0.30, 11.50]</td></tr>
+<tr><td style="text-align:left">SmolLM3-3B</td><td>GQA</td><td>4:1</td><td>36</td><td>2048</td><td>2.80</td><td>0.894</td><td>[1.22, 17.48]</td></tr>
+<tr><td style="text-align:left">Qwen3-8B</td><td>GQA</td><td>4:1</td><td>36</td><td>4096</td><td>2.83</td><td>0.895</td><td>[0.57, 6.09]</td></tr>
+</table>
+
+<p><b>GQA 产生 3.36× 更强的 KV 耦合。</b>四个 GQA 模型的平均 |ū<sub>l</sub>| 为 2.96 ± 0.48，而 MHA 基线为 0.88——比值 3.36×。比例最高的模型（Qwen2.5-0.5B，7:1）的 |ū<sub>l</sub>| = 2.47，而较大的模型聚集在 2.80–3.75——表明 GQA 利用并非简单地与共享比例成正比。</p>
+
+<p><b>CKA 无法区分 GQA 和 MHA。</b>线性 CKA 值几乎相同（GQA：0.873 ± 0.029，MHA：0.825）。CKA 捕捉了广泛的表征相似度，但对相似度是由共享参数还是收敛动态引起的全然不知。</p>
+
+<p><b>逐层 GQA 利用差异巨大。</b>在单个模型内部，耦合最强的层比最弱的层高 8.4–24.2×。SmolLM3-3B 的 top-3 层平均 |u<sub>l</sub>| = 10.37，而 bottom-3 为 1.22——8.5× 的差异。更深层表现出显著更强的 KV 耦合。跨所有模型，u<sub>mean</sub> 在不同 σ 下保持稳定（σ ∈ {0.01, 0.05, 0.10} 时平均相对变化 < 20%）。</p>
+
+<!-- Fig 3: A2 results -->
+<div class="fig">
+<img src="../figures/fig3_a2_gqa.pdf" alt="A2 results">
+<div class="cap">图 3. 生产 LLM 中的 GQA 利用。左：SN 利用分数——GQA 模型的 KV 耦合比 MHA 基线强 3.36×。右：逐层利用在模型内部差异巨大（8.4–24.2× top vs. bottom），更深层表现出更强的耦合。</div>
+</div>
+
+<!-- ========== 6. A3 ========== -->
+<h2>6. A3：GQA 利用分析</h2>
+
+<p>在确定 SharedNoise 能够检测到 CKA 不可见的 GQA 耦合之后，我们解决核心的规模问题：GQA 利用不足是否意味着参数浪费？</p>
+
+<h3>6.1 CKA 盲区确认</h3>
+<p>对每个模型，我们计算逐层 SN 利用（u<sub>l</sub>）与相邻层 CKA 之间的 Spearman 秩相关。</p>
+
+<p class="tab-cap">表 3：逐层 SN-CKA 相关。负 ρ 表示 SN 和 CKA 捕获互补信息。</p>
+<table>
+<tr><th>模型</th><th>ρ(SN, CKA)</th><th>p</th><th>ρ(SN, depth)</th><th>p</th><th>Top/Bottom</th></tr>
+<tr><td style="text-align:left">GPT-2-124M (MHA)</td><td>+0.07</td><td>0.83</td><td>−0.80</td><td>0.002</td><td>2.8×</td></tr>
+<tr><td style="text-align:left">Qwen2.5-0.5B (GQA)</td><td>−0.44</td><td>0.036</td><td>−0.16</td><td>0.465</td><td>9.9×</td></tr>
+<tr><td style="text-align:left">Qwen3-1.7B (GQA)</td><td>−0.87</td><td>&lt;0.001</td><td>+0.52</td><td>0.005</td><td>24.2×</td></tr>
+<tr><td style="text-align:left">SmolLM3-3B (GQA)</td><td>−0.50</td><td>0.002</td><td>+0.31</td><td>0.068</td><td>8.5×</td></tr>
+<tr><td style="text-align:left">Qwen3-8B (GQA)</td><td>−0.90</td><td>&lt;0.001</td><td>+0.31</td><td>0.066</td><td>8.4×</td></tr>
+</table>
+
+<p>在所有四个 GQA 模型中，SN 和 CKA 显著<i>负</i>相关（ρ = −0.44 至 −0.90，均值 −0.68 ± 0.24，全部 p < 0.05）。CKA 低（表示表征分化）的地方，SN 高，表示对共享 KV 参数的功能性依赖强。这一反相关直接证实参数级干预捕获了表征相似度根本上不可见的信息。GPT-2（MHA）未显示显著相关（ρ = +0.07，p = 0.83）。</p>
+
+<p>层深度模式在 GQA 和 MHA 之间分化。在四个 GQA 模型中的三个，SN 利用随深度<i>增加</i>（正 ρ）。Qwen2.5-0.5B——最小的 GQA 模型且比例最高（7:1）——未显示显著的深度趋势（ρ = −0.16，p = 0.465）。GPT-2（MHA）显示相反的模式（ρ = −0.80，p = 0.002）：更深层对 KV 扰动更不敏感，这符合 MHA 的预期。</p>
+
+<h3>6.2 利用与模型规模相关</h3>
+<p>附录表 4 展示了规模指标与平均 SN 利用 |ū| 以及 WikiText-2 困惑度。与参数数量的 Spearman ρ = 0.70，与 d<sub>model</sub> 的 ρ = 0.82，与 n<sub>layers</sub> 的 ρ = 0.67。最强的相关是与 d<sub>model</sub>（ρ = 0.82），表明更宽的模型对共享 KV 参数发展出更强的功能性依赖。在 n=5 个模型的情况下，最小可达到的双尾 p 值为 0.083，因此这些相关是指示性的。GQA 利用与困惑度反相关（逆 PPL 的 ρ = 0.70）：|ū| 更高的模型取得了更低（更好）的 PPL，挑战了"浪费参数"假设。Qwen3-1.7B（|ū| = 3.75）取得了比 SmolLM3-3B（2.80）和 Qwen3-8B（2.83）更高的利用度，可能是由于其 2:1 的 GQA 比例。</p>
+
+<h3>6.3 小结</h3>
+<p>回到我们的问题——GQA 利用不足是否意味着浪费参数？证据指向否。跨 124M 到 8B 参数的五模型，平均 SN 利用与模型规模（ρ = 0.70–0.82）和下游性能（ρ = 0.70）均呈正相关。</p>
+
+<!-- ========== 7. D1 ========== -->
+<h2>7. 实验 D1：训练动态</h2>
+
+<p>生产模型的结果引出一个自然的问题：GQA 的功能耦合在训练过程中何时出现？我们从头训练 GQA 和 MHA 模型，全程追踪 SN。</p>
+
+<h3>7.1 实验设置</h3>
+<p>我们训练 d ∈ {512, 768}，n<sub>l</sub>=12，GQA（4:1）或 MHA（1:1）的模型，在 WikiText-2 上训练 10,000 步。d=512 时 n<sub>heads</sub>=8，n<sub>kv</sub>=2；d=768 时 n<sub>heads</sub>=12，n<sub>kv</sub>=3。在 11 个检查点测量：步数 {1, 50, 100, 250, 500, 1000, 2000, 4000, 6000, 8000, 10000}。每个检查点记录 SN 耦合、CKA、GCS、验证困惑度和 KV 权重谱特性。H3 预测 GQA 耦合在训练早期出现；我们的结果在小规模下拒绝了这一假设。</p>
+
+<h3>7.2 结果</h3>
+<p>所有模型训练到可比最终困惑度（2.34–2.41）。</p>
+
+<p class="tab-cap">表 5：从零训练期间的 SN 演化。在小规模下，GQA 和 MHA 收敛到几乎相同的 SN 值。</p>
+<table>
+<tr><th>配置</th><th>SN<sub>init</sub></th><th>SN<sub>final</sub></th><th>变化</th><th>最终 PPL</th></tr>
+<tr><td style="text-align:left">d=512 GQA (4:1)</td><td>0.1318</td><td>0.1687</td><td>1.28×</td><td>2.34</td></tr>
+<tr><td style="text-align:left">d=512 MHA</td><td>0.1322</td><td>0.1699</td><td>1.29×</td><td>2.41</td></tr>
+<tr><td style="text-align:left">d=768 GQA (4:1)</td><td>0.1827</td><td>0.1714</td><td>0.94×</td><td>2.36</td></tr>
+<tr><td style="text-align:left">d=768 MHA</td><td>0.1848</td><td>0.1539</td><td>0.83×</td><td>2.41</td></tr>
+</table>
+
+<p><b>GQA 和 MHA 在小规模下不可区分。</b>GQA/MHA SN 比值为：d=512 时 0.99×，d=768 时 1.11×——两者本质上都是 1.0。即使模型宽度从 512 翻倍到 768，也未能触发功能性 GQA 耦合，尽管使用了与生产模型 SmolLM3-3B 和 Qwen3-8B 相同的 GQA 架构（4:1）。这与生产模型的 3.36× 发现形成鲜明对比，确认了 GQA 利用是规模的涌现属性。</p>
+
+<p><b>SN 变化幅度小且非单调。</b>SN 从初始化到收敛变化 0.83–1.29×，大部分变化发生在前 2000 步内。CKA 大幅下降（从 ~0.39 到 ~0.12），与训练过程中表征专业化的观察一致。KV 权重有效秩几乎不变（< 2% 变化），表明 SN 捕获的是功能性耦合而非权重矩阵结构。</p>
+
+<!-- Fig 4: D1 dynamics -->
+<div class="fig">
+<img src="../figures/fig4_d1_dynamics.pdf" alt="D1 dynamics">
+<div class="cap">图 4. GQA vs. MHA 从零训练的训练动态。左：GQA 和 MHA 在小规模下 SN 耦合演化相似（GQA/MHA 比值 0.99–1.11×）。右：CKA 在训练期间下降但无法区分 GQA 和 MHA。阴影区域显示 3 个种子的 ±1 SD。</div>
+</div>
+
+<!-- ========== 8. D2 ========== -->
+<h2>8. 实验 D2：消融研究</h2>
+
+<p>为确定哪些因素决定 GQA 利用，我们对五个参数进行了系统消融：GQA 比例 {2, 4, 8}，d ∈ {256, 384, 512}，n<sub>l</sub> ∈ {8, 12, 16}，学习率 {10⁻⁴, 3×10⁻⁴, 10⁻³}，训练步数 {5000, 10000}。模型从头训练，每个配置 2 个种子。</p>
+
+<p class="tab-cap">表 6：小规模下 GQA 利用的因子重要性。敏感度是 SN 跨因子水平的相对变化最大值。学习率占主导地位。</p>
+<table>
+<tr><th>因子</th><th>敏感度</th><th>SN 范围</th><th>备注</th></tr>
+<tr><td style="text-align:left">学习率</td><td>69.8%</td><td>0.103–0.217</td><td>更低 lr → 更高 SN，更差 PPL</td></tr>
+<tr><td style="text-align:left">n<sub>l</sub>（深度）</td><td>34.9%</td><td>0.153–0.216</td><td>更浅 → 更高 SN</td></tr>
+<tr><td style="text-align:left">d（模型宽度）</td><td>22.1%</td><td>0.148–0.185</td><td>更大 d → 更高 SN</td></tr>
+<tr><td style="text-align:left">GQA 比例</td><td>10.3%</td><td>0.156–0.172</td><td>更高比例 → 略高 SN</td></tr>
+<tr><td style="text-align:left">训练步数</td><td>5.1%</td><td>0.172–0.181</td><td>影响极小</td></tr>
+</table>
+
+<p>学习率是主导因素（69.8% 敏感度）：较低的 lr（10⁻⁴）产生更高的 SN（0.217）但更差的 PPL（3.18）。深度次之（34.9%）。宽度贡献 22.1%。GQA 比例（10.3%）和训练步数（5.1%）影响有限。线性回归得出预测公式（R² = 0.810）。<b>关键发现：</b>在所有消融配置中，SN 保持在 0.10–0.22 的狭窄范围——仍然是 MHA 区域，远低于生产 GQA 模型（2.47–3.75）。即使使用最优超参数，小模型也无法发展出功能性 GQA 耦合，确认 GQA 利用是规模的涌现属性，无法仅通过超参数调优达成。</p>
+
+<!-- ========== 9. DISCUSSION ========== -->
+<h2>9. 讨论</h2>
+
+<p><b>涌现机制。</b>两个假说可以解释 GQA 利用为何只在规模化时出现。第一，表征容量：在小规模（d ≤ 768）下，注意力头缺乏发展专业化功能并差异化利用共享 KV 表征的容量。在生产规模（d ≥ 2048）下，头可以专业化，使共享 KV 头成为模型学会利用的瓶颈。第二，训练数据量：生产模型训练了数万亿 token，而我们的实验中仅约一千万 token；多样化的语言模式可能是模型发现共享 KV 投影优势的必要条件。</p>
+
+<p><b>局限与启示。</b>SharedNoise 测量高斯扰动下的线性化耦合，需要白盒访问模型参数，且我们的分析仅覆盖五个生产模型。从零训练限制在 d ≤ 768；GQA 利用出现的精确规模仍然未知。对架构设计者而言，更深层表现出更强 GQA 耦合的发现表明异质共享比例可能提高效率。对可解释性研究者而言，SharedNoise 引入了参数级干预作为补充激活级方法的新分析层级。</p>
+
+<!-- ========== 10. CONCLUSION ========== -->
+<h2>10. 结论</h2>
+
+<p>我们提出了 SharedNoise，一种参数级因果诊断工具，用于测量权重共享利用性。跨 15 种受控架构，SharedNoise 在 100% 的配置上以 2.5–7.1× 的高灵敏度检测到权重共享结构。应用于五个生产级大语言模型，它揭示了 GQA 模型表现出比 MHA 强 3.36× 的功能性 KV 耦合——这是表征相似度方法无法检测的信号。在逐层层面，SharedNoise 与线性 CKA 呈反相关（ρ = −0.68 ± 0.24，跨四个 GQA 模型），证实参数级干预提供了根本不同的信息。最后，我们展示了 GQA 利用在小规模从零训练中不出现（GQA/MHA 比值 0.99–1.11×），证明功能性权重共享是规模化现象，而非架构的必然。这些发现确立了 SharedNoise 作为首个能够因果地测量权重共享利用性的工具。</p>
+
+<p style="text-align:center;margin-top:16pt;color:#888;font-size:7.5pt;">— SharedNoise AAAI 2026 投稿 中文译版 —</p>
+
+</body>
+</html>

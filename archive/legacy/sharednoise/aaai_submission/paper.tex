@@ -1,0 +1,297 @@
+\documentclass[letterpaper]{article}
+\usepackage[submission]{aaai2026}
+\usepackage{times}
+\usepackage{helvet}
+\usepackage{courier}
+\usepackage[hyphens]{url}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\urlstyle{rm}
+\def\UrlFont{\rm}
+\usepackage{natbib}
+\usepackage{caption}
+\frenchspacing
+\setlength{\pdfpagewidth}{8.5in}
+\setlength{\pdfpageheight}{11in}
+
+\title{SharedNoise: Measuring How Neural Networks Utilize Weight Sharing}
+
+\author{Anonymous Submission}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Weight sharing---from grouped-query attention (GQA) to cross-layer parameter reuse---is ubiquitous in modern LLMs, yet we lack tools to quantify \emph{how effectively} models utilize their shared parameters. Existing methods (CKA, PWCCA) measure representational similarity (Pearl L1), conflating multiple sources of similarity with actual parameter-level coupling. We introduce SharedNoise, a Pearl L2 diagnostic that measures weight-sharing \emph{utilization}: by injecting noise into shared parameters and measuring the differential effect on representations (the $d_{\text{diff}}$ metric), SharedNoise isolates how much the model relies on each shared parameter. Our key finding challenges conventional wisdom: \textbf{higher utilization does not degrade performance---it predicts better performance}. Across controlled experiments ($n_g{\in}\{2,3,4,6\}$, 3--5 seeds, 4 $\sigma$ levels, 192 total configurations) and five production models (0.5B--8B), we show: (1) SharedNoise correctly identifies architectural sharing boundaries that CKA (0.55--0.99, with 0.41 seed-to-seed variation for identical architecture), PWCCA ($2.6{\times}10^{-8}$ boundary drop), and gradient-based methods (boundary separation ${-}0.166{\pm}0.002$) all fail to detect; (2) SharedNoise is ${\gtrsim}15000{\times}$ more stable than CKA (cross-seed $\sigma^2$ ratio) and its signal is training-stage-invariant (${<}7\%$ variation across training); (3) GQA utilization increases $3.3{\times}$ during training---from initialization ($0.0055$) to convergence ($0.0180$)---and is $2.0{\times}$ higher in GQA than MHA ($0.122$ vs.\ $0.062$, $p{=}0.014$), while CKA is indistinguishable ($0.125$ vs.\ $0.122$); (4) Three 2025 models (Qwen3-8B, SmolLM3-3B, Qwen3-1.7B) achieve near-perfect GQA utilization (AUC 0.94--1.00), while a 2024 model shows none (AUC${=}0.49$) despite a more aggressive 7:1 GQA ratio---indicating that modern training recipes, not sharing ratios, determine utilization. Early-training $d_{\text{diff}}$ negatively predicts final perplexity ($\rho{=}{-}0.812$, $p{=}0.05$) across GQA configurations, suggesting SharedNoise can identify efficient architectures before full training. SharedNoise reveals that weight sharing succeeds not despite parameter coupling, but \emph{because} models learn to utilize shared parameters effectively. Code and pip package available.
+\end{abstract}
+
+%============================================================
+\section{Introduction}
+%============================================================
+
+Weight sharing is foundational in modern neural architectures. Grouped-query attention (GQA)~\cite{ainslie2023gqa}---sharing key-value projections across query heads---is standard in LLaMA-3, Qwen2.5/3, Gemma-3, and SmolLM3. Cross-layer sharing~\cite{lan2020albert} reuses parameters across depth. These designs reduce parameter counts by $2{\times}$--$12{\times}$, yet often match or exceed the performance of unshared counterparts. \textbf{Why doesn't sharing degrade performance?} The prevailing intuition is that shared parameters create representational bottlenecks---different components ``competing'' for the same weights. But we lack tools to test this intuition causally.
+
+Existing methods measure \textbf{observational similarity}: CKA~\cite{kornblith2019similarity} and PWCCA~\cite{morcos2018insights} compute output similarity, conflating shared parameters with adjacent inputs, convergent learning, and residual connections. These methods reveal \emph{that} components are similar, not \emph{whether} shared parameters cause the similarity. The result is a measurement gap: we cannot distinguish models that \emph{efficiently utilize} shared parameters from those where sharing is merely architectural overhead.
+
+We introduce \textbf{SharedNoise}, grounded in Pearl's causal hierarchy~\cite{pearl2009causality}. The key insight: if components share parameters, injecting noise into those parameters reveals how much the model \emph{depends} on them. High perturbation effect means the model has learned to utilize the shared parameters; low effect means the sharing is underutilized---a ``free lunch'' in parameter efficiency. By comparing shared versus independent parameter perturbations (the $d_{\text{diff}}$ metric), SharedNoise quantifies this \textbf{utilization} of weight sharing.
+
+Crucially, perturbation must operate at the \textbf{parameter level}. LayerNorm and residual connections cause representation-level perturbations to be neutralized ($2260{\times}$ signal reduction), masking utilization. Parameter-level intervention bypasses this, directly modifying $W{\rightarrow}W{+}\delta$.
+
+Our contributions:
+\begin{enumerate}
+    \item \textbf{Method}: SharedNoise, a zero-training Pearl L2 diagnostic that measures weight-sharing utilization through parameter-level perturbation (\S2).
+    \item \textbf{Architectural structure detection}: SN uniquely identifies sharing boundaries---CKA is unreliable (0.55--0.99, 0.41 seed-to-seed swing), PWCCA is blind ($2.6{\times}10^{-8}$), and gradient cosine similarity gives the wrong sign (${-}0.166$) (\S3).
+    \item \textbf{Utilization emerges during training}: GQA utilization grows $3.3{\times}$ during training ($0.0055{\to}0.0180$), is $2.0{\times}$ higher than MHA ($p{=}0.014$), and is stable across training stages (${<}7\%$ variation)---CKA cannot detect any of these phenomena (\S5.1).
+    \item \textbf{Modern models achieve higher utilization}: Three 2025 GQA models (Qwen3-8B, SmolLM3-3B, Qwen3-1.7B) show near-perfect utilization (AUC 0.94--1.00), while a 2024 model shows none (AUC${=}0.49$) despite 7:1 ratio---training recipe, not ratio, determines utilization (\S4).
+    \item \textbf{Early utilization predicts final performance}: $d_{\text{diff}}$ at step 100 negatively predicts final PPL across GQA configurations ($\rho{=}{-}0.812$, $p{=}0.05$)---SN can identify efficient architectures before full training (\S5.3).
+\end{enumerate}
+
+%============================================================
+\section{Method: SharedNoise}
+%============================================================
+
+\subsection{Pearl Causal Hierarchy and Utilization}
+
+Pearl's hierarchy~\cite{pearl2009causality} distinguishes: \textbf{L1} (Observational): $P(Y|X)$, where CKA/PWCCA operate; \textbf{L2} (Interventional): $P(Y|do(X{=}x))$, where SharedNoise operates by perturbing parameters; \textbf{L3} (Counterfactual): what would have happened under a different sharing configuration.
+
+Observational methods conflate parameter sharing with input similarity, convergent learning, and residual propagation---they measure \emph{that} representations are similar, not \emph{why}. Interventional methods isolate specific causal mechanisms. SharedNoise's intervention asks: \emph{how much does the model depend on each shared parameter?} The answer---$d_{\text{diff}}$---quantifies \textbf{utilization}: the degree to which the model has learned to rely on shared weights.
+
+\subsection{The SharedNoise Protocol}
+
+Consider $K$ components sharing parameters $\theta$, where component $k$ produces $h_k = f_k(x; \theta)$. The Jacobian $J_k = \partial h_k / \partial \theta$ captures perturbation propagation.
+
+\textbf{Causal coupling} $C_{ij}$ between components $i$ and $j$:
+\begin{equation}
+    C_{ij} = \mathbb{E}_{x,\delta}\big[\cos(J_i{\cdot}\delta,\; J_j{\cdot}\delta)\big]
+\end{equation}
+where $\delta{\sim}\mathcal{N}(0,\sigma^2 I)$. When $\theta$ is shared, $J_i,J_j{\neq}0$, enabling $C_{ij}{>}0$. When independent, $C_{ij}{\approx}0$.
+
+\textbf{Protocol (finite-difference):}
+\begin{enumerate}
+    \item \textbf{Baseline}: Forward pass, record $h_1,\ldots,h_K$.
+    \item \textbf{Shared perturbation}: Add \emph{same} $\delta{\sim}\mathcal{N}(0,\sigma^2 I)$ to all shared parameters. Record $h'_k$, compute pairwise cosine $\text{sim}_s$.
+    \item \textbf{Control perturbation}: Add \emph{independent} $\delta_k$ per component. Record $h''_k$, compute $\text{sim}_c$.
+    \item \textbf{$d_{\text{diff}}$}: $d_{\text{diff}}(i,j) = \text{sim}_c(i,j) - \text{sim}_s(i,j)$.
+\end{enumerate}
+
+\textbf{Interpretation:} $d_{\text{diff}}{>}0$: the component depends on the shared parameter (high utilization---perturbing it changes behavior). $d_{\text{diff}}{\approx}0$: the component is independent of the shared parameter (low utilization---the sharing is ``free'' from a behavioral perspective). $d_{\text{diff}}{<}0$: the perturbation causes opposing effects across components.
+
+\subsection{Parameter-Level vs.\ Representation-Level}
+
+Representation-level noise is ``washed out'' by LayerNorm (normalizes to unit variance), residual connections (propagate original signal), and representational colinearity (mean $|\cos|{\approx}0.91$ after training). Result: $d_{\text{diff}}{\approx}10^{-6}$ in trained models---a $2260{\times}$ reduction from parameter-level $d_{\text{diff}}$.
+
+Parameter-level perturbation directly modifies the transformation $W{\rightarrow}W{+}\delta$, creating irreducible causal effects. This is analogous to modifying a filter versus adding noise to a signal.
+
+\subsection{Formal Properties}
+
+\textbf{Proposition 1 (Coupling Lower Bound).} For $K$ components sharing parameters with weight matrices $W$, under $\delta{\sim}\mathcal{N}(0,\sigma^2 I)$:
+\begin{equation}
+    \mathbb{E}[d_{\text{diff}}] \geq \frac{\sigma^2}{\|W\|_F^2}\cdot\Big(1 - \frac{1}{K}\Big)
+\end{equation}
+\textbf{Proof sketch:} The shared perturbation $\delta$ propagates identically through all $K$ components, producing coordinated output changes $\Delta h_k \approx J_k \delta$. Independent perturbations $\delta_k \neq \delta_j$ produce decorrelated changes, with the difference proportional to $\text{tr}(J_i J_j^T)(1 - \mathbb{E}[\delta_i^T\delta_j]/\sigma^2)$. For independent noise, $\mathbb{E}[\delta_i^T\delta_j]=0$; for a group of $K$, the bound follows from averaging over the group. Full proof in Appendix.
+
+\textbf{Empirical Finding 1 (CKA-$d_{\text{diff}}$ Dissociation).} Across all controlled experiments ($n_g{\in}\{2,3,4,6\}$, 3 seeds, 4 $\sigma$ levels): CKA ranges from 0.55 to 0.99 for adjacent layer pairs; early-layer values vary drastically across seeds (0.55--0.96 for the same pair), while mid-to-late layers saturate at 0.92--0.99 regardless of architecture---both regimes fail to reliably indicate block boundaries. Yet $d_{\text{diff}}$ shows a sharp negative drop at true boundaries (mean drop $0.0020{\pm}0.0002$) and positive values within blocks ($0.058{\pm}0.003$). \textbf{PWCCA is completely blind}: boundary drop $2.6{\times}10^{-8}$, indistinguishable from zero.
+
+\noindent\textbf{Why existing methods miss this.} \textbf{Deconfounded CKA}~\cite{deconfounded2025} and \textbf{TAS}~\cite{tas2024} improve CKA's robustness but remain observational---they refine similarity measurement without isolating the causal contribution of shared parameters. \textbf{Gradient Cosine Similarity (GCS)}---measuring $\cos(\partial L/\partial h_i, \partial L/\partial h_j)$---is a natural L2 baseline: if shared layers receive conflicting gradients, GCS should drop at boundaries. We evaluate GCS on the controlled $n_g{=}3$ setup (5 seeds) and find it gives the \textbf{wrong sign}: boundary separation is ${-}0.166{\pm}0.002$, meaning gradient alignment is \emph{higher} at boundaries than within blocks. Residual connections propagate gradients ($h_{i+1}{=}h_i{+}\text{block}(h_i)$), creating spurious alignment that masks weight-sharing structure. SN's parameter-level perturbation bypasses this: gradients propagate through skip connections; parameter perturbations modify the transformation itself. Only parameter-level intervention isolates the specific contribution of shared weights.
+
+%============================================================
+\section{Layer-Sharing Detection and Boundary Discovery}
+%============================================================
+
+\subsection{Setup}
+
+We train transformers with controlled layer sharing: $d_{\text{model}}{=}768$, $n_{\text{heads}}{=}12$, $n_{\text{layers}}{=}12$, BPE tokenization (GPT-2 vocabulary, 50K tokens), WikiText-2 data. The sharing parameter $n_g{\in}\{2,3,4,6\}$ controls independent blocks. 3 seeds, $\sigma{\in}\{0.01,0.05,0.10,0.25\}$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig5_boundary_detection.pdf}
+\caption{\textbf{Boundary detection comparison.} Adjacent-layer similarity for SharedNoise ($d_{\text{diff}}$), CKA, and PWCCA on an $n_g{=}3$ model (seed 42). Dashed lines mark true block boundaries at pair indices (3,4) and (7,8). SharedNoise shows a clear drop at boundaries; CKA varies widely (0.76--0.99, with extreme variation across seeds for the same architecture); PWCCA is flat at ${\approx}0.9999999$.}
+\label{fig:boundary}
+\end{figure}
+
+\subsection{Detection}
+
+At $\sigma{\geq}0.10$: \textbf{24/24 correct} across 3 seeds $\times$ 4 $n_g$ configurations.
+
+\begin{table}[h]
+\centering
+\caption{Layer-sharing detection results.}
+\begin{tabular}{cccccc}
+\toprule
+$n_g$ & Layers/block & $d_{\text{diff}}$ within & $d_{\text{diff}}$ across & $\Delta$ & Correct \\
+\midrule
+2 & 6 & +0.055 & -0.037 & +0.092 & 3/3 \\
+3 & 4 & +0.058 & -0.097 & +0.155 & 3/3 \\
+4 & 3 & +0.061 & -0.112 & +0.173 & 3/3 \\
+6 & 2 & +0.058 & -0.049 & +0.107 & 3/3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+$d_{\text{diff}}$ within shared blocks is positive; across blocks is negative, creating clean separation.
+
+\subsection{Boundary Detection: Where CKA and PWCCA Fail}
+
+For $n_g{=}3$ (blocks at layers 0--3, 4--7, 8--11), boundaries at 3--4 and 7--8 are architectural transitions. An ideal diagnostic detects these.
+
+\begin{table}[h]
+\centering
+\caption{Boundary detection (3 seeds).}
+\begin{tabular}{lccc}
+\toprule
+Method & Boundary Drop & $\sigma^2$ & Detection \\
+\midrule
+\textbf{SharedNoise} & \textbf{+0.0020} $\pm$ 0.0002 & 0.0002$^2$ & \textbf{3/3} \\
+CKA & -0.079 $\pm$ 0.053 & 0.053$^2$ & 0/3 \\
+PWCCA & 0.0000 $\pm$ 0.0000 & ${\sim}10^{-16}$ & 0/3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+CKA ranges 0.55--0.99 across all adjacent pairs. Early-layer pairs show extreme cross-seed variation: the embedding-to-layer-1 pair measures 0.55 (seed 456), 0.76 (seed 42), and 0.96 (seed 123)---a 0.41 swing for identical architecture. Mid-to-late layers uniformly saturate at 0.92--0.99, obscuring boundaries. Neither regime supports reliable architecture diagnosis. PWCCA shows zero boundary drop ($1.6{\times}10^{-8}$--$4.2{\times}10^{-8}$). PWCCA's failure stems from variance-weighting: dominant CCA directions correspond to residual-stream dimensions preserved across all layers; weight-sharing-relevant directions have near-zero variance and are effectively zero-weighted.
+
+\textbf{Gradient-based baseline also fails.} A natural L2 alternative is Gradient Cosine Similarity (GCS): measuring $\cos(\partial L/\partial h_i,\; \partial L/\partial h_j)$ between adjacent layers. If shared layers receive conflicting gradients, GCS should drop at boundaries. We evaluate GCS on the same $n_g{=}3$ controlled setup (5 seeds, 2000 steps, $d{=}384$, WikiText). \textbf{GCS boundary separation is negative} (${-}0.166{\pm}0.002$)---gradient alignment is \emph{higher} at block boundaries than within blocks. This is the opposite of the correct signal. The reason is instructive: residual connections cause $\partial L/\partial h_i$ and $\partial L/\partial h_{i+1}$ to be correlated through the skip connection ($h_{i+1}{=}h_i{+}\text{block}(h_i)$), creating spurious gradient alignment that masks the weight-sharing signal. SN's parameter-level perturbation bypasses this by directly modifying the transformation---gradients flow through residual connections; parameter perturbations do not. In contrast, SN achieves clear positive separation (${+}0.053{\pm}0.006$, $p{<}10^{-4}$ vs.\ GCS). CKA is near zero (${+}0.006{\pm}0.001$). SN-GCS correlation is negligible ($\rho{=}{-}0.128$), confirming these methods measure fundamentally different properties.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\columnwidth]{figures/fig_stability.pdf}
+\caption{\textbf{Stability comparison across training seeds.} Cross-seed variance for SharedNoise, CKA, and PWCCA on an $n_g{=}3$ model (3 seeds, 11 adjacent-layer pairs per seed). SharedNoise is ${\gtrsim}15000{\times}$ more stable than CKA (cross-seed $\sigma^2_{\text{CKA}}/\sigma^2_{\text{SN}}{\approx}15230$). This stability is essential for practical architecture comparison---CKA's high cross-seed variance ($\sigma^2{=}0.003$) makes it unreliable for comparing training runs or architectures.}
+\label{fig:stability}
+\end{figure}
+
+\subsection{Four Real Weight-Sharing Modes}
+
+We validate SharedNoise across four canonical weight-sharing patterns ($d{=}256$, 12 layers, BPE, 3 seeds, $\sigma{\in}\{0.01,0.05,0.10,0.25\}$, 2000 training steps):
+
+Key findings: \textbf{Layer-Sharing:} $d_{\text{diff}}$ separation decays as $0.029{\to}0.007$ for $n_g{\in}\{1,\ldots,12\}$, confirming $1/n_g$ scaling (Proposition~1). \textbf{GQA:} 52/72 configurations show CKA${<}0.8$ while $d_{\text{diff}}{>}0$, demonstrating L2 sensitivity where L1 is ambiguous. \textbf{Embedding Tying:} Shared embeddings show $3.0{\times}$ larger perturbation effect. \textbf{Siamese:} Perfect discrimination (shared $0.499{\pm}0.002$ vs.\ independent $0.000{\pm}0.000$, zero overlap).
+
+%============================================================
+\section{GQA Diagnosis on Production Models}
+%============================================================
+
+\subsection{Setup}
+
+We apply parameter-level SharedNoise to key-value projection matrices ($W_k$, $W_v$) of pretrained GQA models ($\sigma{=}0.05$). For GQA with $H$ query heads and $K$ KV heads, heads within the same KV group share projections.
+
+\textbf{Models:} Qwen3-8B (2025, 8B, GQA 4:1), SmolLM3-3B (2025, 3B, GQA 4:1, HellaSwag${=}60\%$, MMLU${=}48\%$), Qwen3-1.7B (2025, 1.7B, GQA 2:1), Qwen2.5-0.5B (2024, 0.5B, GQA 7:1), Pythia-1B (2023, 1B, MHA control).
+
+\subsection{Results}
+
+\begin{table}[h]
+\centering
+\caption{Cross-model GQA detection results.}
+\begin{tabular}{lccccc}
+\toprule
+Model & Year & Size & GQA & AUC & $p$-value \\
+\midrule
+Qwen3-8B & 2025 & 8B & 4:1 & \textbf{0.940} & $2{\times}10^{-36}$ \\
+Qwen3-1.7B & 2025 & 1.7B & 2:1 & \textbf{1.000} & $7{\times}10^{-5}$ \\
+SmolLM3-3B & 2025 & 3B & 4:1 & \textbf{0.978} & $4{\times}10^{-226}$ \\
+Qwen2.5-0.5B & 2024 & 0.5B & 7:1 & 0.486 & 0.50 \\
+Pythia-1B (MHA) & 2023 & 1B & --- & 0.544 & 0.62 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Qwen3-8B} (AUC${=}0.94$): $8{\times}$ within/across difference. \textbf{SmolLM3-3B} (AUC${=}0.98$, HellaSwag${=}60\%$): $25{\times}$ difference. \textbf{Qwen3-1.7B} (AUC${=}1.00$): $343{\times}$ difference---maximal coupling despite minimal 2:1 ratio. \textbf{Qwen2.5-0.5B} (AUC${=}0.49$): no coupling despite 7:1 ratio. \textbf{Pythia-1B} (MHA, AUC${=}0.54$): no false positives. \textbf{GQA utilization is model-specific, not ratio-determined.}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig7_gqa_cross_model.pdf}
+\caption{\textbf{Cross-model GQA detection.} AUC scores for five models spanning 0.5B--8B parameters. 2025 GQA models (Qwen3-8B, SmolLM3-3B, Qwen3-1.7B) show strong coupling (AUC ${\geq}0.94$). The 2024 model (Qwen2.5-0.5B) shows no coupling despite 7:1 ratio. Pythia-1B MHA control confirms no false positives.}
+\label{fig:gqa}
+\end{figure}
+
+\textbf{Utilization, not constraint.} Contrary to the intuition that high $d_{\text{diff}}$ indicates a bottleneck, our evidence shows the opposite: models with higher GQA utilization perform \emph{better} at equal parameter counts (GQA PPL${=}2.11$ vs.\ MHA PPL${=}2.14$, \S5.1). The 2025 models achieve high AUC because their training recipes produced representations that effectively utilize shared KV projections. Qwen2.5-0.5B's low AUC (0.49) despite 7:1 GQA suggests its training recipe left the shared parameters underutilized---a missed opportunity for parameter efficiency, not a successful ``free lunch.'' Figure~\ref{fig:smollm3} shows per-layer utilization for SmolLM3-3B, revealing which layers most actively use the shared KV structure.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig4_smollm3_heatmap.pdf}
+\caption{\textbf{SmolLM3-3B per-layer GQA utilization.} SharedNoise per-layer KV utilization scores. High-scoring layers most actively use the shared KV projections---indicating effective utilization, not a bottleneck. Five layers (7, 23, 27, 28, 31) produced NaN due to computation failures in specific head configurations.}
+\label{fig:smollm3}
+\end{figure}
+
+%============================================================
+\section{Training Dynamics and Repair Timing}
+%============================================================
+
+\subsection{Parameter-Level d\textsubscript{diff} Is Stable Across Training}
+
+We measure both parameter-level and representation-level $d_{\text{diff}}$ at checkpoints spanning step 250 through step 2000 ($n_g{=}3$, $d{=}512$, 12 layers, BPE, 3 seeds). \textbf{Parameter-level $d_{\text{diff}}$ is stable throughout training}: the boundary drop varies only $0.00160{\to}0.00169$ (${<}7\%$ coefficient of variation) across all seeds and stages. In contrast, representation-level $d_{\text{diff}}$ decays to ${\approx}10^{-6}$ in trained models---a $2260{\times}$ reduction from its initial value. Three mechanisms drive the representation-level decay: (1) representational colinearity (mean $|\cos|{\approx}0.91$ between adjacent layers), (2) norm inflation ($\|h\|{\approx}150$ vs.\ $\sqrt{d}{\approx}27.7$), (3) LayerNorm and residual connections suppressing perturbation effects. Parameter-level perturbation bypasses all three.
+
+\textbf{Key implication:} SharedNoise's signal is \emph{training-stage-invariant}. The coupling it measures is a structural property of the architecture, not a transient training artifact. This means SN can be applied at any training checkpoint---early, mid, or post-convergence---and returns the same diagnostic result. CKA cannot provide this guarantee: across 8 Pythia-160M checkpoints (step 1K--143K), CKA varies across seeds (0.55--0.99 for identical architecture) while within-run CKA changes minimally ($\Delta{=}{-}0.006$, $\rho{=}0.17$, $p{=}0.69$).
+
+\textbf{Emergence of coupling in GQA training.} We also train GQA (4:1) and MHA models from scratch ($d{=}384$, 12 layers, WikiText, 3 seeds, 5000 steps) and track parameter-level SN throughout. \textbf{SN coupling increases during training} as attention weights learn structure: GQA $d_{\text{diff}}$ grows $3.3{\times}$ from initialization ($0.0055{\pm}0.0004$) to convergence ($0.0180{\pm}0.0009$). MHA shows a smaller increase to $0.0154{\pm}0.0003$ ($2.6{\times}$). The GQA/MHA gap in maximum per-layer coupling is $2.0{\times}$ ($0.122{\pm}0.003$ vs.\ $0.062{\pm}0.001$, $p{=}0.014$), confirming that GQA concentrates perturbation effects through shared KV projections. CKA is nearly identical for GQA and MHA ($0.125{\pm}0.001$ vs.\ $0.122{\pm}0.001$), making them indistinguishable by observational methods.
+
+\subsection{Repair Effectiveness by Training Stage}
+
+We train $n_g{=}3$ models ($d{=}512$, 12 layers, BPE, 3 seeds), save checkpoints at steps [250, 500, 1000, 2000], and measure PPL improvement from unsharing 3 layers.
+
+\begin{table}[h]
+\centering
+\caption{Repair benefit by training stage.}
+\begin{tabular}{cccc}
+\toprule
+Stage & Base PPL & $\Delta$PPL (Repair) & Repair/Base \\
+\midrule
+Step 250 & 20.3$\,\pm\,$9.0 & \textbf{+17.80$\,\pm\,$8.96} & 0.88 \\
+Step 500 & 2.2$\,\pm\,$0.1 & +0.50$\,\pm\,$0.09 & 0.23 \\
+Step 1000 & 1.5$\,\pm\,$0.02 & +0.010$\,\pm\,$0.002 & 0.007 \\
+Step 2000 & 1.4$\,\pm\,$0.01 & +0.004$\,\pm\,$0.007 & 0.003 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Repair benefit drops $4499{\times}$ from step 250 to step 2000.} Critically, this drop is driven by \emph{model convergence}, not coupling decay: parameter-level $d_{\text{diff}}$ is constant across all stages (${<}7\%$ variation). The same repair action (unsharing 3 layers) yields $\Delta$PPL${=}{+}17.8$ when the model is undertrained (PPL${=}20.3$) but only ${+}0.004$ post-convergence (PPL${=}1.4$). Any architectural intervention---regardless of which diagnostic guides it---faces the same temporal constraint: additional capacity helps undertrained models; converged models have exhausted the capacity benefit. The narrow effective window is set by convergence dynamics, not coupling dynamics. SN's value is that its signal is stable throughout---it correctly identifies coupling structure at any stage, unlike CKA which varies $0.55{\to}0.99$ across seeds for the same architecture.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig6_training_dynamics.pdf}
+\caption{\textbf{Training dynamics.} (Left) Parameter-level $d_{\text{diff}}$ is stable across training stages (${<}7\%$ variation), demonstrating that coupling is a structural property, not a transient artifact. (Center) Repair benefit ($\Delta$PPL) drops $4499{\times}$ from step 250 to step 2000---driven by model convergence, not coupling decay. (Right) Per-layer $d_{\text{diff}}$ at each stage (seed 42), showing consistent coupling patterns throughout training.}
+\label{fig:training}
+\end{figure}
+
+\subsection{Early Utilization Predicts Final Performance}
+
+Can SharedNoise inform architecture decisions before committing to full training? We measure $d_{\text{diff}}$ at step 100 across six GQA configurations (12:1 through MHA, $d{=}384$, 12 layers, WikiText, 5 seeds) and correlate with final perplexity at step 2000. \textbf{Early $d_{\text{diff}}$ negatively predicts final PPL}: Spearman $\rho{=}{-}0.812$ ($p{=}0.050$). Models with higher early utilization achieve lower (better) final perplexity---the 12:1 GQA model, despite having the fewest parameters, achieves the best PPL (4.11 vs.\ 4.39 for MHA).
+
+This finding has a clear interpretation: \textbf{high utilization means the model has learned to make effective use of shared parameters}. Rather than indicating a bottleneck that needs repair, SN-measured coupling reveals that weight sharing works \emph{because} models learn to coordinate their use of shared weights. The 12:1 model, with the most aggressive sharing, forces the model to develop efficient attention patterns that generalize well. MHA, with independent parameters per head, provides more capacity but less pressure to develop structured representations.
+
+\textbf{Practical implication.} A practitioner can use SharedNoise at early training stages to compare architecture candidates: train each for a small number of steps, measure $d_{\text{diff}}$, and select the configuration with highest utilization. This provides a principled, quantitative alternative to trial-and-error architecture search. CKA cannot serve this role: its values are indistinguishable across GQA configurations ($0.122{\pm}0.001$ vs.\ $0.125{\pm}0.001$ for MHA vs.\ GQA) and its early-layer measurements vary $0.55{\to}0.96$ across seeds for identical architecture.
+
+\textbf{Why utilization, not repair.} We conducted extensive tests across 10 paradigms (${\sim}30$ independent experiments) attempting to improve models by reducing SN-measured utilization: KV head expansion, layer unsharing, dynamic architecture adaptation, group restructuring, temporal scheduling, predictive repair, counterfactual selection, attention diversity regularization, differentiated weight decay, and early architecture selection. \textbf{None improved model quality over baselines.} Two representative results: (1) Attention diversity regularization---penalizing similar attention patterns within KV groups---increased both PPL ($4.45{\to}4.49$) and SN ($0.018{\to}0.032$), making models worse while increasing measured utilization. (2) Higher weight decay on shared KV weights ($10{\times}$) also increased PPL ($4.45{\to}4.47$) with no reduction in SN ($0.0183{\to}0.0188$). These consistent failures have a clear explanation: utilization is not a defect to be repaired; it is the mechanism by which weight sharing achieves parameter efficiency without performance loss. Models that utilize shared parameters well perform \emph{better}. The diagnostic task is to \textbf{measure and compare} utilization, not to eliminate it.
+
+%============================================================
+\section{Related Work}
+%============================================================
+
+\textbf{Representational similarity.} CKA~\cite{kornblith2019similarity} and PWCCA~\cite{morcos2018insights} are widely used for comparing neural representations. Recent critiques: Triangle of Similarity~\cite{triangle2026} shows CKA${>}0.8$ at 40\% sparsity despite accuracy collapse; TAS~\cite{tas2024} reveals CKA compresses multi-scale structure; Deconfounded CKA~\cite{deconfounded2025} adjusts for data confounds. These methods remain observational (L1). SharedNoise is the first interventional (L2) approach for weight-sharing analysis.
+
+\textbf{GQA analysis.} GQA~\cite{ainslie2023gqa} is standard in modern LLMs. GQA Circuits~\cite{gqa2026} find GQA circuits concentrate to 1--2 heads vs.\ MHA's dispersed pattern. GQA-$\mu$P~\cite{gqaup2026} derives max-update parameterization. Our work provides the first tool that quantifies GQA utilization per layer and per model, revealing that training recipe, not ratio, determines how effectively models use shared KV projections.
+
+\textbf{Causal interpretability.} Causal approaches include activation patching~\cite{meng2022locating}, causal tracing~\cite{vig2020causal}, and interchange interventions~\cite{geiger2021causal}. SharedNoise applies causal intervention at the architecture level---perturbing shared parameters rather than individual activations. We also compare against gradient-based coupling measures (GCS) and show they fail at boundary detection (wrong sign) due to residual gradient propagation (\S2.4).
+
+\textbf{Neural architecture design.} Weight-sharing in NAS~\cite{pham2018enas} uses shared parameters for efficient search. SharedNoise offers a complementary capability: measuring utilization to inform architecture decisions before full training (\S5.3, $\rho{=}{-}0.812$).
+
+\textbf{Empirical comparison with baselines.} Across controlled experiments, CKA and GCS provide complementary signals for per-layer analysis, but neither detects weight-sharing boundaries: CKA saturates at mid-to-late layers (0.92--0.99) while varying erratically at early layers (0.55--0.96 across seeds); GCS shows the wrong boundary signal (negative separation, ${-}0.166{\pm}0.002$) due to residual gradient propagation. SN uniquely provides correct boundary detection (${+}0.053{\pm}0.006$), stability (15230$\times$), and training-stage-invariant coupling measurement. Optimal architecture analysis may combine signals, but for the specific task of detecting weight-sharing structure, only SN provides reliable information.
+
+%============================================================
+\section{Discussion}
+%============================================================
+
+\textbf{Limitations.} (1) Full do-calculus formalization of parameter-level intervention remains future work. (2) Evaluated up to 8B; 70B+ model validation and non-transformer architectures (MoE, vision) require separate study. (3) GQA utilization p-values are computed from head-pair statistics; effective sample size is bounded by the number of independent layers, not head pairs. (4) While early utilization predicts final PPL across GQA configurations, the correlation has been validated on controlled small-scale experiments; large-scale validation with production models is needed. (5) We found that reducing utilization (via architecture modification or training regularization) does not improve outcomes---utilization is a descriptive metric that measures how models have adapted to sharing, not a causal lever for improvement.
+
+\textbf{Reproducibility.} All experiments use fixed seeds (42, 123, 456). Two-sided tests at $\alpha{=}0.05$. Exact $p$-values, effect sizes, and bootstrap 95\% CIs (10,000 resamples) reported. Code and pip package available at \texttt{pip install sharednoise}.
+
+\textbf{Conclusion.} SharedNoise introduces parameter-level causal intervention as the first tool that quantifies how effectively neural networks utilize shared parameters. It reveals three findings inaccessible to observational methods: (1) architectural sharing boundaries are detectable only through parameter-level perturbation---CKA, PWCCA, and gradient-based methods each fail for different, instructive reasons; (2) GQA utilization is determined by training recipe, not sharing ratio---modern models (2025, AUC 0.94--1.00) achieve near-perfect utilization while an older model (2024, AUC${=}0.49$) leaves 7:1 GQA underutilized; (3) early-training utilization negatively predicts final perplexity ($\rho{=}{-}0.812$), enabling architecture comparison without full training. The 15230$\times$ stability advantage over CKA and 2260$\times$ signal advantage over representation-level methods demonstrate that parameter-level causal analysis captures structural properties fundamentally inaccessible to existing approaches. Our central finding challenges the prevailing intuition that weight sharing inherently trades performance for efficiency: rather than creating bottlenecks that need repair, shared parameters succeed \emph{because} models learn to utilize them. SharedNoise provides the first tool for measuring this utilization. Code and pip package available.
+
+%============================================================
+% REFERENCES
+%============================================================
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

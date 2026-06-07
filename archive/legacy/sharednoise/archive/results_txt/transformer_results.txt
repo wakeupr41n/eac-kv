@@ -1,0 +1,25 @@
+============================================================
+  Tiny Transformer: Multi-Particle Collapse Test
+  d=32, 2 layers, 2 heads, K=3 particles
+============================================================
+Data: 60 N=5 chains
+  CT_CrossTalk step   0: loss=2.8980 dissim=0.0016
+  CT_CrossTalk step   5: loss=3.8488 dissim=0.0015
+  CT_CrossTalk step  10: loss=3.1022 dissim=0.0004
+  CT_CrossTalk step  15: loss=3.4042 dissim=0.0015
+  CT_CrossTalk step  19: loss=3.0416 dissim=0.0013
+  CT_CrossTalk FINAL: loss=3.3197 dissim=0.0013
+
+  NoCT step   0: loss=3.5680 dissim=0.0082
+  NoCT step   5: loss=3.7891 dissim=0.0072
+  NoCT step  10: loss=3.5715 dissim=0.0055
+  NoCT step  15: loss=3.8471 dissim=0.0061
+  NoCT step  19: loss=3.5637 dissim=0.0090
+  NoCT FINAL: loss=3.7709 dissim=0.0103
+
+============================================================
+  KEY FINDINGS (Tiny Transformer):
+  - Does CT cause collapse in transformer architecture?
+  - Does NoCT maintain differentiation?
+  - This is the bridge between d=6 linear and GPT-2 124M
+============================================================
