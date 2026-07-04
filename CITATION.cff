@@ -1,16 +1,16 @@
 cff-version: 1.2.0
-message: "If you use SharedNoise in your research, please cite the following paper."
-title: "SharedNoise: A Parameter-Level Causal Diagnostic for Weight-Sharing Utilization"
+message: "If you use EAC in your research, please cite the following paper."
+title: "Edit-Aligned Capacity Curves: Local Edit Interventions Predict Global KV Compression Safety"
 authors:
   - family-names: Anonymous
 type: conference
 conference: AAAI Conference on Artificial Intelligence
 year: 2027
-repository-code: "https://github.com/anonymous/sharednoise"
+repository-code: "https://github.com/anonymous/eac-kv"
 license: MIT
 keywords:
-  - weight sharing
-  - causal diagnosis
-  - mechanistic interpretability
-  - grouped-query attention
-  - parameter-level intervention
+  - kv-cache
+  - capacity-allocation
+  - edit-alignment
+  - compression-safety
+  - mechanistic-interpretability

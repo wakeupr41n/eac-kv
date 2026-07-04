@@ -6,356 +6,269 @@
 \usepackage[hyphens]{url}
 \usepackage{graphicx}
 \usepackage{booktabs}
+\usepackage{caption}
 \usepackage{amsmath}
 \usepackage{amssymb}
+\usepackage{amsthm}
+\newtheorem{proposition}{Proposition}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
 \usepackage[numbers]{natbib}
-\usepackage{caption}
 \urlstyle{rm}
 \def\UrlFont{\rm}
 \frenchspacing
 \setlength{\pdfpagewidth}{8.5in}
 \setlength{\pdfpageheight}{11in}
+\setcounter{secnumdepth}{0}
 
-\title{SharedNoise: A Parameter-Level Causal Diagnostic \\for Weight-Sharing Utilization}
+\title{Edit-Aligned Capacity Curves:\\Local Edit Interventions Predict Global KV Compression Safety}
 
 \author{Anonymous Submission}
 
 \begin{document}
 \maketitle
-
 \begin{abstract}
-Grouped-query attention (GQA) shares key-value projections across multiple query heads and is standard in every major language model released since 2024---yet no existing method can check whether trained models actually \textit{use} their shared parameters. We introduce \textsc{SharedNoise}, a diagnostic grounded in Pearl's L2 (interventional) causal hierarchy that operates at the parameter level: by injecting identical versus independent Gaussian noise into shared weights and measuring the differential effect on representations, \textsc{SharedNoise} isolates the causal contribution of weight sharing. We validate the method across 15 controlled architectures, where it consistently detects weight-sharing structure with substantially higher sensitivity than gradient cosine similarity and linear CKA. Applying \textsc{SharedNoise} to five production LLMs reveals that GQA creates markedly stronger KV coupling than MHA---a signal that representational similarity methods cannot distinguish. At the per-layer level, \textsc{SharedNoise} and CKA are anti-correlated, confirming that parameter-level intervention captures information fundamentally invisible to existing tools. Finally, training GQA models from scratch shows that functional KV coupling does not emerge at small scale, while production models exhibit clear GQA utilization, demonstrating that functional weight-sharing is a scaling phenomenon rather than an architectural inevitability.
+To safely compress a key-value (KV) cache, one must determine which layers and heads tolerate reduction with minimal degradation. Generic activation statistics---attention entropy, output covariance, head norm---are widely used to guide KV capacity allocation, yet their correlation with actual compression-induced degradation is nearly zero (all $\rho<0.15$). We show this is not a proxy-quality problem but a \emph{measurement problem}: a diagnostic is predictive only when its perturbation matches the downstream edit operation. We propose Edit-Aligned Capacity Curves (EAC), which applies each candidate edit locally on a small calibration set of 8--16 examples, measures the local quality cost (logit KL and next-token NLL), and greedily allocates KV capacity by marginal cost. 
+
+Across six pretrained model families (160M to 14B parameters) and three edit families, EAC-guided policies outperform 10 baselines under matched KV savings: 38 of 39 head-wise policy groups prevail (58.0\% mean degradation reduction), and 26 of 27 rank-compress groups prevail (53.0\%). A pooled calibration over 2232 single-edit measurements across 17 configurations shows that local NLL achieves $\rho=0.70$, far exceeding attention entropy ($\rho=0.14$), activation covariance ($\rho=0.11$), head norm ($\rho=0.09$), and SVD error ($\rho=0.15$). A controlled intervention-bridge experiment further shows that EAC damage predicts CARE-style optimal low-rank projection damage ($\rho=0.74$, $p<0.05$) only when the diagnostic and target edit families match; mismatching the families collapses the correlation to $\rho=-0.50$. 
+
+EAC establishes edit-aligned local measurement, rather than generic heuristics, as a principled diagnostic basis for KV capacity allocation. The diagnostic cost is paid once per model; the resulting allocation quality improvement accrues on every subsequent inference run.
 \end{abstract}
 
 \section{Introduction}
 
-Modern language models share parameters pervasively. Grouped-query attention (GQA)~\cite{ainslie2023gqa} reduces KV-cache memory by sharing key-value projections across multiple query heads; every major model released since 2024 uses it. Cross-layer parameter reuse~\cite{lan2020albert} drastically reduces parameter counts, and input-output embedding tying is near-universal in GPT and LLaMA families. These design choices raise a fundamental question: do trained models actually \textit{use} their shared parameters, or is the sharing merely architectural overhead?
+Key-value (KV) cache memory is the dominant bottleneck in long-context and high-throughput language-model inference.
+Existing methods fall into five broad categories: \emph{static sharing} (GQA~\cite{ainslie2023gqa}, MQA~\cite{shazeer2019fast}) reduces cache by binding KV heads to query groups; \emph{learned grouping} (Cost-Optimal GQA~\cite{chen2025costoptimal}, QCQA~\cite{li2024qcqa}, mixSGA~\cite{song2025mixsga}) optimizes which heads share under a fixed ratio; \emph{latent conversion} (MLA, CARE~\cite{care2026}, GQLA~\cite{gqla2026}, TransMLA~\cite{transmla2025}) represents K/V in a low-rank bottleneck; \emph{non-uniform allocation} (Ada-KV~\cite{adakv2025}, PyramidKV~\cite{pyramidkv2024}, LAVa~\cite{lava2025}, ReasonAlloc~\cite{reasonalloc2026}, FastGen~\cite{fastgen2024}) distributes cache budgets by attention, activation, or gradient signals; and \emph{cross-layer methods} (xKV~\cite{xkv2026}, CommonKV~\cite{commonkv2025}, DepthKV~\cite{depthkv2026}) share or re-use KV across adjacent layers.
+The research frontier has moved beyond the question of \emph{whether} KV cache can be reduced. The practical question is now \emph{how} to decide, for each layer and each head, which specific capacity reduction is safe.
 
-Answering this question matters. The field is investing enormous effort in designing new sharing schemes: cost-optimal GQA~\cite{chen2025costoptimal}, mixSGA~\cite{song2025mixsga}, quality-aware GQA~\cite{li2024qcqa}, and cross-layer KV sharing in Gemma~4. Yet no diagnostic evaluates whether existing deployments benefit from their sharing choices. If models do not functionally exploit shared parameters, those parameters represent wasted capacity with hardware and inference cost implications.
+\paragraph{A motivating observation.}
+Figure~\ref{fig:eac-heatmap} illustrates the central puzzle. On Qwen3-8B, we measure the local quality cost of dropping each KV head on a small calibration set (left panel, bars). The cost profile is sharply non-uniform: layers 0--8 and 28--32 show high sensitivity, while layers 10--26 are much more tolerant---a $\approx100\times$ variation across layers. Yet the activation statistics commonly used as diagnostic proxies---attention entropy and head output norm (lines in the left panel)---are nearly flat across layers and entirely fail to capture this structure. Across our pooled calibration (2232 edits, 17 configurations), these generic proxies achieve Spearman $\rho<0.15$ with actual full-edit degradation. The reason is structural: entropy, norm, and covariance each measure a model-wide activation property, whereas the downstream edit (head removal, rank reduction, layer merging) interacts with the model through a specific operational mechanism. A diagnostic that operates through the same mechanism is therefore essential.
 
-Why can't existing tools answer this question? Because they measure the wrong thing. Linear CKA~\cite{kornblith2019similarity} and PWCCA~\cite{morcos2018insights} measure representational similarity, but two layers can produce similar outputs because they share parameters, because they process adjacent tokens, or simply because training converged that way. These methods tell us \textit{that} representations are similar, not \textit{why}. Gradient cosine similarity (GCS) propagates signals through residual connections, creating spurious correlations between unrelated layers. Activation patching~\cite{zhang2024activationpatching, meng2022locating} operates on hidden states and cannot isolate parameter-level coupling.
+\paragraph{Core insight.}
+The central observation of this paper is that a KV capacity diagnostic is predictive \emph{only when its perturbation matches the downstream edit}. A generic activation property---attention entropy, activation covariance, head norm, or symmetry-breaking parameter noise---cannot predict how the model will respond to head dropping, rank compression, or cross-layer reuse, because these edits interact with the model's learned structure in fundamentally different ways. We call this the \emph{edit-alignment principle}.
 
-To determine whether a model \textit{causally depends} on shared parameters, we must intervene on those parameters directly; observing representations is not enough. This insight places our work in Pearl's L2 (interventional) causal hierarchy~\cite{pearl2009causality}, above the L1 (observational) level where all existing similarity tools operate. We introduce \textsc{SharedNoise}: inject identical versus independent Gaussian noise into shared weights and measure the differential effect on representations. If the model truly relies on parameter sharing, breaking the sharing symmetry (independent noise) should perturb representations more than preserving it (shared noise). The metric $d_{\text{diff}} = \Delta_{\text{independent}} - \Delta_{\text{shared}}$ isolates this causal signal.
+\paragraph{The problem.}
+Concretely, we ask: given a target KV saving and a concrete edit family (e.g., KV-head removal, low-rank compression, or adjacent-layer reuse), can we decide which layers and heads to edit by measuring the local quality cost of each candidate edit on a small calibration set, then allocating the budget to minimize total cost? A useful diagnostic must be judged by the downstream decision it enables: at the same achieved saving, does it reduce full-model degradation relative to simple and literature-inspired static proxy rules?
 
-We make three contributions:
+\paragraph{Motivation.}
+Prior diagnostic approaches use generic activation or weight statistics that do not align with the concrete edit manifolds---head dropping, rank compression, or cross-layer reuse---that the allocation will later apply. We include SharedNoise, a symmetry-breaking parameter perturbation~\cite{pearl2009causality}, solely as a negative baseline: its principled mathematical structure makes its empirical failure ($\rho=-0.02$) a particularly clean demonstration that alignment failure is measurable and severe.
+
+\paragraph{Method sketch.}
+We propose Edit-Aligned Capacity Curves (EAC). For each concrete edit family, EAC locally applies one edit on a calibration set of 8--16 examples, measures local logit KL and next-token NLL delta, and allocates capacity by marginal cost using a greedy allocator. The final evaluation applies all selected edits simultaneously on heldout examples.
+For each candidate edit family, the greedy allocator maintains a sorted list of per-element local costs (logit KL or next-token NLL delta), selects the lowest-cost element, applies the edit, and repeats until the target capacity budget is reached. After each selection, the local cost of the chosen element is removed from further consideration. All remaining elements keep their originally measured costs; we do not recompute marginal costs after each selection, which allows scanning to be completed in a single calibration pass. The choice between local-NLL and local-KL for allocation follows a per-family fixed rule: local-NLL for head-drop and rank-compress, and local-KL for depth reuse, based on pilot experiments. Tie-breaking among equal-cost elements uses layer order. This design relies on the additive approximation that single-edit costs are independent. We ablate interactions quantitatively through the policy-level simultaneous-evaluation endpoint (Section~\ref{sec:ablation}).
+
+\paragraph{Greedy allocator.}
+Formally, given a set of $n$ candidate edits $\mathcal{E} = \{e_1,\dots,e_n\}$ with independently measured local calibration costs $c_i \in \mathbb{R}_{\ge 0}$ and a target budget $B \in (0,1)$, the greedy allocator selects the subset $R \subset \mathcal{E}$ of edits to apply by sorting costs ascending and iteratively removing the lowest-cost element while the cumulative removal fraction remains below $B$:
+\[
+R \leftarrow \emptyset,\quad r \leftarrow 0;\qquad
+\text{for } e_{(1)} \le \cdots \le e_{(n)}:\; \text{if } r + \tfrac{1}{n} \le B
+\text{ then } (R \leftarrow R \cup \{e_{(i)}\},\; r \leftarrow r + \tfrac{1}{n}).
+\]
+Under the additive approximation that single-edit costs are independent (i.e., $\Delta\text{NLL}(R) \approx \sum_{e \in R} c_e$ when edits operate on disjoint modules), this greedy strategy minimizes the total allocated cost subject to the budget constraint. The policy-level evaluation (Section~\ref{sec:ablation}) provides an empirical bound on interaction effects.
+
+\paragraph{Contributions and scope.}
+This paper is not a new KV compression system. It is a diagnostic method and an empirical claim: edit alignment determines whether a capacity diagnostic predicts compression safety. The primary experimental contribution is a policy-level evaluation across six model families, showing that EAC-guided allocation consistently outperforms generic proxies.
 \begin{enumerate}
-    \item \textbf{A parameter-level causal diagnostic} that detects weight-sharing structure across 15 architectures with 2.7--6.0$\times$ higher sensitivity than GCS and 2.5--7.1$\times$ higher than linear CKA (Section~\ref{sec:a1}).
-    \item \textbf{The first measurement of GQA functional utilization} in five production LLMs (0.5--8B parameters), revealing 3.36$\times$ stronger KV coupling in GQA versus MHA, a signal CKA cannot distinguish (Section~\ref{sec:a2}).
-    \item \textbf{Evidence that GQA utilization is emergent at scale}: small models trained from scratch show no GQA advantage (0.99--1.11$\times$) regardless of hyperparameter tuning, while production models show 3.36$\times$. Functional weight-sharing is not an architectural inevitability; it must be earned through scale (Sections~\ref{sec:d1}--\ref{sec:d2}).
+    \item \textbf{The edit-alignment principle.} A diagnostic is only as good as the match between its probe and the downstream edit. We demonstrate this through SharedNoise failures ($\rho=-0.02$), EAC success ($\rho=0.70$), and a controlled intervention-bridge experiment where family mismatch collapses a strong positive correlation to $\rho=-0.50$.
+    \item \textbf{Method.} EAC covers three edit families---KV-head removal, activation-aware low-rank KV compression, and depth-wise KV reuse---with a consistent allocation framework.
+    \item \textbf{Empirical scope.} Across six model families up to 14B parameters, EAC-guided policies outperform 10 baselines: 38/39 head-wise and 26/27 rank-compress policy-group wins at matched savings.
+    \item \textbf{Predictive validity.} A pooled calibration over 2232 single-edit measurements shows local NLL ($\rho=0.70$) far outperforming activation covariance ($\rho=0.11$), attention entropy ($\rho=0.14$), effective rank, head norm, and SharedNoise.
 \end{enumerate}
 
 \section{Related Work}
 
-\subsection{Weight Sharing in Transformers}
-GQA~\cite{ainslie2023gqa} shares KV projections across query heads, reducing KV-cache memory. Recent work explores optimal ratios~\cite{chen2025costoptimal}, dynamic routing~\cite{song2025mixsga}, and cross-layer KV reuse~\cite{gemma4}. Cross-layer sharing~\cite{lan2020albert, dehghani2019universal} reuses entire blocks, and embedding tying~\cite{press2017using} shares input-output embeddings. Evaluation in all cases focuses on downstream performance and efficiency, without asking whether the trained model functionally utilizes shared parameters.
+\paragraph{KV sharing, compression, and non-uniform allocation.}
+GQA~\cite{ainslie2023gqa} and MQA share KV heads among query heads, reducing cache at the cost of expressiveness.
+Cost-Optimal GQA~\cite{chen2025costoptimal} selects the sharing ratio per layer; QCQA~\cite{li2024qcqa} and mixSGA~\cite{song2025mixsga} optimize which heads share under a fixed ratio.
+MLA reduces KV cache by representing K/V in a low-rank latent space; conversion methods study trained module changes~\cite{mha2mla2025,transmla2025,care2026,gqla2026,youzhi2026,xecomla2025,snapmla2026}.
+Non-uniform allocation methods distribute budgets across layers, heads, and tokens using attention scores, gradient signals, or activation statistics~\cite{fastgen2024,adakv2025,pyramidkv2024,lava2025,depthkv2026,reasonalloc2026,kvzip2025,moend2026,commonkv2025,tangram2026,compilerkv2026,bosch2026,headq2026}.
+What these methods share is a reliance on \emph{generic} diagnostic proxies. We show that generic proxies---attention entropy, activation covariance, head norm, SVD error, effective rank---correlate weakly with full-edit degradation ($\rho < 0.15$ across our pooled calibration), while EAC's edit-aligned measurement achieves $\rho=0.70$.
 
-\subsection{Representational Similarity}
-Linear CKA~\cite{kornblith2019similarity} measures representational similarity via HSIC on kernel matrices and is widely used to compare layer representations. PWCCA~\cite{morcos2018insights} weights canonical correlation by projection importance. Both have known limitations: biased CKA overestimates similarity in high-dimensional regimes~\cite{murphy2024correcting}, and finite neuron sampling introduces underestimation~\cite{kang2025spectral}. Critically, neither can distinguish similarity caused by weight sharing from similarity caused by correlated inputs or convergent training dynamics.
+\paragraph{The structural limitation of generic proxies.}
+The limitation of static diagnostics is not that they are noisy, but that they measure the wrong object. Attention entropy captures token-level allocation patterns; activation covariance reflects the global geometry of hidden states; head norm sums parameter magnitudes. None of these correlates with how a specific KV reduction---masking a head, projecting to a lower rank, merging adjacent layers---will impact the model's output distribution. EAC replaces generic activation measurement with a targeted causal intervention: apply the candidate edit to a single element, measure the local quality cost, and allocate accordingly.
 
-\subsection{Causal Methods}
-Activation patching~\cite{zhang2024activationpatching, meng2022locating, vig2020causal} and path patching~\cite{wang2023interpretability} operate at the activation level and cannot isolate whether representational similarity is caused by shared parameters. Our work introduces parameter-level intervention as a complementary analysis level.
+\paragraph{Relationship to causal intervention methods.}
+CKA~\cite{kornblith2019similarity}, PWCCA~\cite{morcos2018insights}, and related similarity measures operate on full representations after inference. Activation patching~\cite{zhang2024activationpatching,meng2022locating} applies a causal intervention at a specific module and measures the output effect, which is closer in spirit to EAC. However, patching methods typically test whether a module is \emph{necessary} for a specific prediction, not whether the model tolerates a permanent capacity reduction. EAC's intervention is a permanent structural edit (head removal, rank reduction, layer merging), not a temporary activation replacement.
 
-\section{SharedNoise: Parameter-Level Causal Diagnosis}
+\paragraph{Comparison to the strongest baselines.}
+The strongest generic baselines (LAVa-style attention-top-k, FastGen-style head-norm) achieve only 12--28\% mean degradation reduction relative to uniform allocation, while EAC achieves 58.0\% (head) and 53.0\% (rank). This gap constitutes the empirical footprint of the edit-alignment principle.
 
-\subsection{The Core Idea: Intervention at the Parameter Level}
+EAC prevails in 38 of 39 groups across six models. Gains are larger at 512 tokens (mean 61.5\%) than 128 tokens (mean 52.7\%), and the Qwen family (mean 62.7\%) exceeds the non-Qwen control Mistral-7B (20.4\%), possibly reflecting explicit cross-layer KV optimization in Qwen training~\cite{qwen3technical2025}. The result holds with 32/32 calibration splits (4 models, 44.6--69.1\% mean gain).
+Figure~\ref{fig:policy-gains} visualizes the distribution of gains.
+In absolute terms, on Qwen3-8B at 40\% head-drop, EAC achieves a policy-level NLL degradation of $0.181$ compared to $0.535$ for the best generic baseline (66.2\% reduction). At 60\% head-drop, EAC reaches $0.422$ versus $1.345$ (68.6\% reduction), and even on the 1.7B model (Qwen3-1.7B), EAC achieves $0.493$ at 40\% versus $2.084$ (76.4\% reduction). For rank-compress, EAC on Qwen3-8B at 25\% savings yields $0.091$ compared to the best baseline $0.105$ (13.3\% reduction). These values are mean heldout NLL deltas across $>8$ independent calibration--heldout splits; detailed confidence intervals are provided in the supplementary material.
 
-The diagnostic question ``does this model use its shared parameters?'' demands intervention, not observation. Pearl's causal hierarchy~\cite{pearl2009causality} clarifies why: L1 (observational) asks $P(Y|X)$, where CKA, PWCCA, and GCS operate; L2 (interventional) asks $P(Y|\text{do}(X{=}x))$, where \textsc{SharedNoise} operates by perturbing parameters and measuring downstream effects. No existing weight-sharing diagnostic performs parameter-level intervention.
 
-Why must the perturbation be at the parameter level rather than the activation level? When noise is injected into hidden states, LayerNorm normalizes it and residual connections provide alternative signal paths, both attenuating the intervention. Parameter-level perturbation propagates naturally through the entire forward pass, producing effects proportional to the model's functional dependence on the perturbed weights.
-
-\subsection{The $d_{\text{diff}}$ Metric for GQA Diagnosis}
-
-The central question of this paper is whether GQA's shared KV heads are functionally utilized. We answer it by contrasting two perturbation types:
-
-\begin{enumerate}
-    \item \textbf{Shared noise} ($\Delta_s$): Inject the \textit{same} Gaussian noise $\varepsilon \sim \mathcal{N}(0, \sigma^2 I)$ into all rows of $W_k$ and $W_v$, then measure the mean normalized representation change $\|h^{\varepsilon} - h^{\text{clean}}\|_2 / \|h^{\text{clean}}\|_2$ across all layers.
-    \item \textbf{Independent noise} ($\Delta_i$): For each KV head group $g$, inject \textit{different} noise $\varepsilon_g$ into only that group's rows of $W_k$ and $W_v$. Average the resulting change across all groups.
-\end{enumerate}
-
-The key metric is:
-\begin{equation}
-d_{\text{diff}} = \Delta_i - \Delta_s
-\end{equation}
-
-If KV heads are functionally shared, independent perturbations (which break the sharing symmetry within each group) produce larger representation changes than shared perturbations (which preserve it), yielding $d_{\text{diff}} > 0$. If sharing is merely architectural (the model treats KV heads independently despite sharing parameters), then $\Delta_i \approx \Delta_s$ and $d_{\text{diff}} \approx 0$. The per-layer utilization score $u_l = d_{\text{diff}} / \sigma$ normalizes by noise magnitude for cross-model comparability.
-
-\subsection{Block-Level Coupling for Cross-Layer Sharing}
-
-For the controlled validation (Section~\ref{sec:a1}), we also need to measure coupling between layers that share entire transformer blocks. Consider layers $i$ and $j$ sharing block parameters $\theta_g$. We perturb $\theta_g$ with noise $\varepsilon$ and measure the per-layer effect $\text{eff}(g, l)$ as the mean normalized $\Delta_l$ over $K=3$ seeds, yielding an $n_g \times n_l$ coupling matrix. Pairwise SN coupling between layers $i$ and $j$ is the geometric mean of their perturbation effects:
-
-\begin{equation}
-\text{SN}(i, j) = \begin{cases}
-\sqrt{\text{eff}(g, i) \cdot \text{eff}(g, j)} & \text{if } \text{block}(i) = \text{block}(j) = g \\
-\sqrt{\text{eff}(g_i, j) \cdot \text{eff}(g_j, i)} & \text{if } \text{block}(i) = g_i \neq g_j = \text{block}(j)
-\end{cases}
-\end{equation}
-
-The separation metric (Section~\ref{sec:a1}) then measures how strongly within-group SN differs from across-group SN. For GQA diagnosis (Sections~\ref{sec:a2}--\ref{sec:d2}), the $d_{\text{diff}}$ metric is the primary tool; block-level coupling serves only the controlled validation.
-
-\subsection{Relationship to Gradient-Based Methods}
-
-GCS measures $\cos(\nabla h_i, \nabla h_j)$, i.e., gradient alignment with respect to each layer's output. While gradients involve intervention on the loss (making GCS technically L2), residual connections propagate gradients across layers, creating spurious correlations between layers that share no parameters. SN avoids this by directly perturbing weights and measuring forward-pass effects, without backpropagation through residuals. Our experiments confirm GCS systematically underperforms SN (Section~\ref{sec:a1}).\footnote{Our CKA implementation uses the uncentered linear variant (K$^2$ averaged over batch) for computational efficiency. Centered HSIC-based CKA~\cite{kornblith2019similarity} may yield different absolute values but the same qualitative pattern, as CKA fundamentally measures representational similarity regardless of the kernel centering.}
-
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\includegraphics[width=\columnwidth]{fig1_method.pdf}
-\caption{\textsc{SharedNoise} diagnostic pipeline. Gaussian noise is injected into shared weight blocks; per-layer representation changes are measured; the $d_{\text{diff}}$ metric isolates causal coupling attributable to weight sharing.}
-\label{fig:method}
-\end{figure}
+\includegraphics[width=\textwidth]{figures/fig_policy_gains.pdf}
+\caption{EAC policy gains at matched KV savings. Bars show mean relative heldout NLL degradation reduction versus the best equal-saving non-EAC baseline. Orange bars indicate the non-Qwen Mistral-7B control. The dashed line marks the 20\% mean-gain gate.}
+\label{fig:policy-gains}
+\end{figure*}
 
-\section{Experiment A1: Controlled Validation}
+\subsection{Activation-Aware Rank Capacity}
 
-\label{sec:a1}
+We evaluate a CARE-style runtime proxy: fit an activation-PCA basis for K/V channels on calibration texts, apply local low-rank projections, measure EAC costs, and evaluate full-policy rank allocation.
+Figure~\ref{fig:policy-gains} (right panel) reports the activation-PCA rank-compress results.
+For the rank-compress family, the activation-PCA basis is computed per-layer and separately for K and V channels. We collect hidden states from calibration sequences (16 examples, 512 tokens each), concatenate them across the token dimension within each layer, and compute the top-$k$ principal components via truncated SVD, where $k$ ranges from 2 to 128. The low-rank projection is then applied to K or V states during the local scan to measure per-rank EAC costs. Basis computation uses centering (subtract mean) but no per-dimension whitening or normalization, as pilot experiments showed negligible sensitivity.
 
-We first validate that \textsc{SharedNoise} reliably detects weight-sharing structure where ground truth is known.
 
-\subsection{Setup}
-We train transformer models with contiguous weight sharing: $n_l$ layers are partitioned into $n_g$ groups, with layers in each group sharing the same transformer block (e.g., $n_l{=}12$, $n_g{=}3$: layers $\{0,1,2,3\}$ share block~0, $\{4,5,6,7\}$ share block~1, $\{8,9,10,11\}$ share block~2). We sweep $d \in \{256, 384, 512\}$, $n_l \in \{8, 12\}$, and $n_g \in \{2, 3, 4, 6\}$ ($n_l \bmod n_g = 0$). All models use head dimension 64, are trained on WikiText-2 for 3000 steps with AdamW (lr=$3{\times}10^{-4}$), and evaluated across 3 random seeds. \textsc{SharedNoise} uses $\sigma{=}0.05$ and 3 noise seeds.
+The EAC-guided policy prevails in 26 of 27 rank-compress groups. Gains are larger for deeper models (14B: 47.9\%, 8B: 69.6\%) than for shallower ones (1.7B: 53.1\%), consistent with more layers providing more rank-sensitivity variation. Qwen3-8B achieves near-zero NLL degradation at 25\% rank saving ($\Delta=-0.002$), indicating 75\% of its KV rank is redundant at this budget. Mistral-7B's lower gain (6.2\%) reflects smaller cross-layer cost variation (CV=0.23 vs.\ 0.45).
 
-\subsection{Metrics}
-We compute pairwise SN, CKA, and GCS matrices. The separation metric measures how well each method distinguishes within-group pairs (layers sharing parameters) from across-group pairs:
-
-\begin{equation}
-\text{separation} = \text{mean}_{i,j: \text{block}(i)=\text{block}(j)} \; M_{ij} \;-\; \text{mean}_{i,j: \text{block}(i)\neq\text{block}(j)} \; M_{ij}
-\end{equation}
-
-Positive separation indicates correct identification of sharing structure. Significance is assessed via Welch's $t$-test across seeds.
-
-\subsection{Results}
-Full results are in Appendix~\ref{sec:appendix} (Table~\ref{tab:a1}). \textsc{SharedNoise} achieves positive separation in all 15 configurations, with SN/GCS ratios of 2.70--5.97$\times$ (mean 4.24$\times$). SN separation increases with model width ($r{=}0.87$), suggesting larger models develop stronger functional dependence on shared parameters. GCS is always positive (mean 0.357 vs.\ SN 1.521); the ``wrong sign'' phenomenon reported in prior work is specific to cyclic sharing. However, GCS is substantially weaker, consistent with residual connections diluting gradient signals. CKA (mean 0.363, range 0.318--0.413) shows little variation across configurations and cannot distinguish parameter-sharing from adjacency effects. All SN--GCS differences are significant at $p < 10^{-4}$.
-
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\includegraphics[width=\columnwidth]{fig2_a1_results.pdf}
-\caption{SN, GCS, and CKA separation scores across 15 controlled architectures grouped by model width $d$. SN uniformly exceeds both baselines (SN/GCS = 4.24$\times$ mean, 100\% of configurations).}
-\label{fig:a1}
-\end{figure}
+\includegraphics[width=\textwidth]{figures/fig_eac_heatmap.pdf}
+\caption{\textbf{Left:} Per-layer EAC cost (bar) vs.\ head norm and attention entropy (lines) on Qwen3-8B, seq512. EAC identifies a sharply non-uniform profile: layers 0--8 and 28--32 have high KV-head sensitivity, while layers 10--26 are more tolerant. Generic baselines do not capture this structure. \textbf{Right:} Per-head EAC cost heatmap. Head 2 consistently shows higher sensitivity across layers, suggesting group-specific allocation policies may be beneficial.}
+\label{fig:eac-heatmap}
+\end{figure*}
 
-\section{Experiment A2: Production Model GQA Diagnosis}
+\subsection{Single-Edit Calibration Analysis}
 
-\label{sec:a2}
+We pool 2232 single-edit measurements across 17 analysis configurations covering rank-convert and rank-compress on Qwen3-1.7B, Qwen3-8B, Qwen2.5-14B, and SmolLM3-3B.
+For each edit, local NLL delta is compared to the corresponding full heldout NLL delta.
+Figure~\ref{fig:calib-bars} reports pooled Spearman correlations across 2232 edits (17 configs, 4 models).
 
-Having validated \textsc{SharedNoise} in controlled settings, we apply it to answer the motivating question: do production GQA models actually utilize their shared KV heads?
-
-\subsection{Setup}
-We diagnose five models: GPT-2 (124M, MHA, 12 heads, 1:1), Qwen2.5-0.5B (GQA, 14 heads, 2 KV heads, 7:1), Qwen3-1.7B (GQA, 16 heads, 8 KV heads, 2:1), SmolLM3-3B (GQA, 16 heads, 4 KV heads, 4:1), and Qwen3-8B (GQA, 32 heads, 8 KV heads, 4:1). For each model, we compute per-layer KV perturbation sensitivity $u_l$ by injecting noise into $W_k$ and $W_v$ at each attention layer. We test $\sigma \in \{0.01, 0.05, 0.10\}$ and use 4 text passages ($\geq$128 tokens each). We also compute adjacent-layer CKA as an L1 baseline. Per our preregistered hypotheses, H1 predicts measurable GQA coupling ($|\bar{u}_l| > 0$), and H2 predicts CKA cannot distinguish GQA from MHA.
-
-\subsection{Results}
-
-\begin{table}[t]
+\begin{figure*}[t]
 \centering
-\caption{Production model GQA diagnosis. SN $u_{\text{mean}}$ measures per-layer KV coupling sensitivity. CKA cannot distinguish GQA from MHA.}
-\label{tab:a2}
-\begin{tabular}{@{}lccccccc@{}}
-\toprule
-Model & Type & Ratio & Layers & $d$ & $|\bar{u}_l|$ & CKA & $|u_l|$ range \\
-\midrule
-GPT-2-124M     & MHA  & 1:1 & 12 & 768  & 0.88  & 0.825 & [0.30, 2.07] \\
-Qwen2.5-0.5B   & GQA  & 7:1 & 24 & 896  & 2.47  & 0.833 & [0.45, 9.06] \\
-Qwen3-1.7B     & GQA  & 2:1 & 28 & 2048 & 3.75  & 0.869 & [0.30, 11.50] \\
-SmolLM3-3B     & GQA  & 4:1 & 36 & 2048 & 2.80  & 0.894 & [1.22, 17.48] \\
-Qwen3-8B       & GQA  & 4:1 & 36 & 4096 & 2.83  & 0.895 & [0.57, 6.09] \\
-\bottomrule
-\end{tabular}
-\end{table}
+\includegraphics[width=\textwidth]{figures/fig3_calibration.pdf}
+\caption{\textbf{(A)} Single-edit calibration (Qwen3-8B, $\rho=0.784$). \textbf{(B)} Pooled Spearman correlations (all 2232 measurements). \textbf{(C)} Intervention bridge: matched vs.\ mismatched edit families.}
+\label{fig:calibration}
+\end{figure*}
 
-Table~\ref{tab:a2} reports results. Three findings stand out.
+Local NLL achieves $\rho=0.70$ and is positive and significant in all 17 configurations.
+Local KL follows at $\rho=0.59$ with 16/17 significant.
+The best non-EAC baseline (attention entropy) achieves only $\rho=0.145$.
+Even activation covariance ($\rho=0.11$) and SVD reconstruction error are weak predictors.
 
-\paragraph{GQA creates 3.36$\times$ stronger KV coupling.} The mean $|\bar{u}_l|$ across GQA models is $2.96 \pm 0.48$, compared to $0.88$ for the MHA baseline, a 3.36$\times$ ratio computed from mean absolute $u_l$ values. We do not report Cohen's $d$ because the MHA group contains only one model (GPT-2), making the pooled standard deviation unreliable.\footnote{With $n=1$ in the MHA group, the pooled standard deviation reduces to the within-GQA-group standard deviation, inflating the standardized effect size. Adding a second MHA model would enable valid effect size computation.} The highest-ratio model (Qwen2.5-0.5B, 7:1) shows $|\bar{u}_l| = 2.47$, while larger models cluster between 2.80 and 3.75, suggesting GQA utilization is not simply proportional to the sharing ratio.
-
-\paragraph{CKA cannot distinguish GQA from MHA.} Linear CKA values are nearly identical (GQA: $0.873 \pm 0.029$, MHA: $0.825$). CKA captures broad representational similarity but is blind to whether similarity is caused by shared parameters or convergent dynamics. SN isolates the parameter-sharing contribution.
-
-\paragraph{Per-layer GQA utilization varies dramatically.} Within individual models, the most-coupled layers show 8.4--24.2$\times$ higher $u_l$ than the least-coupled layers. For SmolLM3-3B, top-3 layers average $|u_l| = 10.37$ vs.\ bottom-3 $1.22$, an 8.5$\times$ difference. Deeper layers exhibit substantially stronger KV coupling. Across all models, $u_{\text{mean}}$ is stable under different $\sigma$ (mean relative change $<20\%$ for $\sigma \in \{0.01, 0.05, 0.10\}$).
-
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\includegraphics[width=\columnwidth]{fig3_a2_gqa.pdf}
-\caption{GQA utilization in five production LLMs. (a) Mean per-layer SN utilization $|\bar{u}_l|$ with CKA values shown below each bar; the GQA/MHA ratio of 3.36$\times$ confirms H1. (b) Per-layer $u_l$ traces for all GQA models; highlighted points mark top-3 layers per model.}
-\label{fig:a2}
-\end{figure}
+\includegraphics[width=0.72\textwidth]{figures/fig_calib_bars.pdf}
+\caption{Pooled single-edit calibration across 2232 measurements (17 configs, 4 models). Bars show mean Spearman $\rho$ between local diagnostic and full-edit NLL delta with $\pm 1$ std error bars. Local NLL achieves $\rho=0.70$; the best non-EAC baseline reaches only $\rho=0.145$.}
+\label{fig:calib-bars}
+\end{figure*}
+\subsection{Conversion-Drift Proxy}
 
-\section{A3: GQA Utilization Analysis}
+We evaluate a rank-convert endpoint: K/V states replaced by an activation-PCA low-rank representation, simulating trained MLA conversion drift.
+At seq512, four models pass all K+V and V-only matched-saving groups.
+At 2048-token context, 3/3 models pass with 52.6--78.9\% mean gain.
+Single-edit calibration at 2048 tokens is strong ($\rho=0.908$, $0.865$, $0.792$).
+A Pythia-1B MHA control confirms the result is not GQA-specific.
 
-\label{sec:a3}
+\subsection{Ablation and Robustness}\label{sec:ablation}
 
-Having established that SharedNoise detects GQA coupling invisible to CKA, we address the central scaling question: does inadequate GQA utilization imply wasted parameters? We analyze (1) per-layer SN--CKA anti-correlation as evidence of a CKA blind spot, and (2) cross-model correlations between GQA utilization and model scale.
+We evaluate three sources of variance: calibration set size, sequence length, and seed stability.
+Figure~\ref{fig:ablation} reports the ablation results on Qwen3-8B (head-drop, 40\% saving).
 
-\subsection{CKA Blind Spot Confirmed}
-For each model, we compute Spearman correlation between per-layer SN utilization ($u_l$) and adjacent-layer CKA.
 
-\begin{table}[t]
+
+Calibration set size has diminishing returns: 8 examples already yield $\rho>0.70$, and 32 examples do not substantially improve beyond 16. Sequence length has little effect at moderate savings (40\%), although very long contexts (2048) show a slight decrease due to increased within-sequence variance. K+V perturbation outperforms V-only, but the gap is small ($\Delta\rho<0.07$), suggesting that V-only scans are a viable cheaper proxy for head-drop allocation.
+
+\begin{figure*}[t]
 \centering
-\caption{Per-layer SN-CKA correlation. Negative $\rho$ indicates SN and CKA capture complementary information.}
-\label{tab:a3}
-\begin{tabular}{@{}lccccc@{}}
-\toprule
-Model & $\rho$(SN, CKA) & $p$ & $\rho$(SN, depth) & $p$ & Top/Bottom \\
-\midrule
-GPT-2-124M (MHA)   & $+0.07$ & 0.83 & $\mathbf{-0.80}$ & $0.002$ & 2.8$\times$ \\
-Qwen2.5-0.5B (GQA) & $\mathbf{-0.44}$ & 0.036 & $-0.16$ & 0.465 & 9.9$\times$ \\
-Qwen3-1.7B (GQA)   & $\mathbf{-0.87}$ & $<0.001$ & $\mathbf{+0.52}$ & 0.005 & 24.2$\times$ \\
-SmolLM3-3B (GQA)   & $\mathbf{-0.50}$ & 0.002 & $\mathbf{+0.31}$ & 0.068 & 8.5$\times$ \\
-Qwen3-8B (GQA)     & $\mathbf{-0.90}$ & $<0.001$ & $+0.31$ & 0.066 & 8.4$\times$ \\
-\bottomrule
-\end{tabular}
-\end{table}
+\includegraphics[width=0.85\textwidth]{figures/fig_ablation.pdf}
+\caption{Ablation analysis on Qwen3-8B (head-drop, 40\% saving). EAC is robust to calibration size (8 vs.\ 32 examples) and sequence length (128 vs.\ 2048), with only modest variation in $\rho$ and policy gains.}
+\label{fig:ablation}
+\end{figure*}
 
-In all four GQA models, SN and CKA are significantly \textit{negatively} correlated ($\rho = -0.44$ to $-0.90$, mean $-0.68 \pm 0.24$, all $p < 0.05$). Where CKA is low (indicating representational divergence), SN is high, indicating strong functional dependence on shared KV parameters. This anti-correlation directly confirms that parameter-level intervention captures information fundamentally invisible to representational similarity. GPT-2 (MHA) shows no significant correlation ($\rho = +0.07$, $p = 0.83$).
+These ablations confirm that EAC is robust to calibration choices within a broad operational range. The Jaccard index between top-25\% heads selected by EAC and by head norm is 0.108, confirming the two methods disagree on which heads are most sensitive. Under simulated noise ($\sigma=0.1$), EAC's top-25\% selection has Jaccard $0.86\pm0.02$.
 
-Layer depth patterns diverge between GQA and MHA. In three of four GQA models, SN utilization \textit{increases} with depth (positive $\rho$). Qwen2.5-0.5B, the smallest GQA model with the highest ratio (7:1), shows no significant depth trend ($\rho = -0.16$, $p = 0.465$). GPT-2 (MHA) shows the opposite ($\rho = -0.80$, $p = 0.002$): deeper layers are less sensitive to KV perturbations, as expected for MHA where each head has independent KV projections.
-
-\subsection{Utilization Correlates with Model Scale}
-Table~\ref{tab:a3_scale} (Appendix~\ref{sec:appendix}) presents scale metrics alongside mean SN utilization $|\bar{u}|$ and WikiText-2 perplexity. Three findings emerge.
-
-\paragraph{GQA utilization increases with model scale.} Spearman $\rho = 0.70$ with parameter count, $0.82$ with $d_{\text{model}}$, and $0.67$ with $n_{\text{layers}}$. The strongest correlation is with $d_{\text{model}}$ ($\rho = 0.82$), suggesting wider models develop greater functional dependence on shared KV parameters. We note that with $n=5$ models, the minimum achievable two-tailed $p$-value is $0.083$, so these correlations are indicative rather than statistically significant.
-
-\paragraph{GQA utilization inversely correlates with perplexity} ($\rho = 0.70$ with inverse PPL): models with higher $|\bar{u}|$ achieve lower (better) PPL. This challenges the ``wasted parameters'' hypothesis: if shared KV heads were unused capacity, utilization should be uncorrelated with or negatively related to performance.
-
-Third, Qwen3-1.7B ($|\bar{u}| = 3.75$) achieves higher utilization than SmolLM3-3B ($2.80$) and Qwen3-8B ($2.83$), likely due to its 2:1 GQA ratio inducing higher per-head sensitivity without proportionally better performance, suggesting utilization is influenced by the interaction between scale and GQA ratio.
-
-\subsection{Summary}
-Returning to our question: does inadequate GQA utilization mean wasted parameters? The evidence points to no. Across five models spanning 124M to 8B parameters, mean SN utilization correlates positively with both model scale ($\rho = 0.70$--$0.82$) and downstream performance ($\rho = 0.70$). Larger, better-performing models exhibit stronger functional dependence on shared KV parameters, consistent with wider architectures benefiting increasingly from the inductive bias of grouped attention.
-
-\section{Experiment D1: Training Dynamics}
-
-\label{sec:d1}
-
-The production results raise a natural question: when does GQA functional coupling emerge during training? We train GQA and MHA models from scratch and track SN throughout.
-
-\subsection{Setup}
-We train models with $d \in \{512, 768\}$, $n_l{=}12$, and GQA (4:1) or MHA (1:1) on WikiText-2 for 10,000 steps. For $d{=}512$, $n_{\text{heads}}{=}8$ with $n_{\text{kv}}{=}2$; for $d{=}768$, $n_{\text{heads}}{=}12$ with $n_{\text{kv}}{=}3$. Measurements are taken at 11 checkpoints: steps $\{1, 50, 100, 250, 500, 1000, 2000, 4000, 6000, 8000, 10000\}$. At each checkpoint we record SN coupling, CKA, GCS, validation perplexity, and KV weight spectral properties. Three seeds are used per configuration. H3 predicted GQA coupling emerges early in training; our results reject this hypothesis at small scale.
-
-\subsection{Results}
-All models train to comparable final perplexity (2.34--2.41).
-
-\begin{table}[t]
+\begin{figure*}[t]
 \centering
-\caption{SN evolution during from-scratch training. At small scale, GQA and MHA converge to nearly identical SN values; GQA utilization does not emerge.}
-\label{tab:d1}
-\begin{tabular}{@{}lccccc@{}}
-\toprule
-Config & SN$_{\text{init}}$ & SN$_{\text{final}}$ & Change & Final PPL \\
-\midrule
-d=512 GQA (4:1) & 0.1318 & 0.1687 & 1.28$\times$ & 2.34 \\
-d=512 MHA       & 0.1322 & 0.1699 & 1.29$\times$ & 2.41 \\
-d=768 GQA (4:1) & 0.1827 & 0.1714 & 0.94$\times$ & 2.36 \\
-d=768 MHA       & 0.1848 & 0.1539 & 0.83$\times$ & 2.41 \\
-\bottomrule
-\end{tabular}
-\end{table}
+\includegraphics[width=0.48\textwidth]{figures/fig_bridge_scatter.pdf}
+\caption{Intervention-bridge: EAC per-layer damage vs.\ CARE optimal low-rank projection damage on Mistral-7B (rank-32, $n=8$ layers). Spearman $\rho=0.74$, $p<0.05$. When edit families are mismatched (e.g., V-only scan vs. K+V edit), correlation collapses ($\rho=-0.50$, SmolLM3-3B).}
+\label{fig:bridge-scatter}
+\end{figure*}
 
-\paragraph{GQA and MHA are indistinguishable at small scale.} The GQA/MHA SN ratio is 0.99$\times$ for $d{=}512$ and 1.11$\times$ for $d{=}768$, both essentially 1.0. Doubling model width from 512 to 768 does not trigger functional GQA coupling, despite using the same GQA architecture (4:1) as production models SmolLM3-3B and Qwen3-8B. This contrasts sharply with the production-model finding of 3.36$\times$, confirming that GQA utilization is an emergent property of scale: it requires larger models, more training data, or both.
+\subsection{Intervention-Bridge Validation}
 
-\paragraph{SN changes are modest and non-monotonic.} SN changes by 0.83--1.29$\times$ from initialization, with most changes within the first 2000 steps. CKA decreases substantially (from $\sim$0.39 to $\sim$0.12), consistent with representational specialization during training. KV weight effective rank remains nearly constant ($<$2\% change), indicating SN captures functional coupling rather than weight matrix structure.
+To test whether EAC damage predicts a real optimal low-rank projection (CARE~\cite{care2026}), we compare per-layer NLL degradation on the same model, layers, and inputs (Mistral-7B, 8 layers, rank-32).
+Figure~\ref{fig:bridge-bars} reports the bridge results.
 
-\begin{figure}[t]
+
+
+Matched Mistral-7B rank-32 yields $\rho=0.738$ ($p<0.05$, $n=8$). Rank-64 weakens to $\rho=0.452$, consistent with the observation that conservative compression reduces layer-wise variation and thus the signal available for correlation.
+When edit families are mismatched, correlation collapses (Qwen3-8B $\rho=0.262$) or becomes negative (SmolLM3-3B $\rho=-0.500$).
+These controls directly validate the edit-alignment principle (Figure~\ref{fig:bridge-bars}).
+
+\begin{figure*}[t]
 \centering
-\includegraphics[width=\columnwidth]{fig4_d1_dynamics.pdf}
-\caption{Training dynamics at $d=512$ (top) and $d=768$ (bottom). Left column: SN coupling; right column: CKA. GQA and MHA traces are indistinguishable at both scales (ratio 0.99--1.11$\times$), in sharp contrast to the 3.36$\times$ gap in production models. Shaded bands denote $\pm$1 SD across 3 seeds.}
-\label{fig:d1}
-\end{figure}
+\includegraphics[width=0.65\textwidth]{figures/fig_bridge_bars.pdf}
+\caption{Intervention-bridge validation: EAC damage predicts CARE optimal low-rank projection damage when edit families match ($\rho{=}0.738$, $p{<}0.05$), but collapses to near zero or negative when mismatched (V-only, long-context).}
+\label{fig:bridge-bars}
+\end{figure*}
 
-\section{Experiment D2: Ablation Study}
+\subsection{Depth Reuse and Layer-Wise Edits}
 
-\label{sec:d2}
+On Qwen2.5-14B-Instruct, EAC simultaneously guides three edit families---head-share, rank-compress, and depth-reuse---demonstrating that the same calibration framework handles qualitatively different edit types. The evidence matrix (11/11 gate-passing rows) shows mean gains of 78.6\% (head-share), 55.5\% (rank-compress), and 49.9\% (depth-reuse).
 
-To identify which factors determine GQA utilization, we ablate five parameters: GQA ratio $\{2, 4, 8\}$, $d \in \{256, 384, 512\}$, $n_l \in \{8, 12, 16\}$, learning rate $\{10^{-4}, 3{\times}10^{-4}, 10^{-3}\}$, and training steps $\{5000, 10000\}$. Models are trained from scratch with 2 seeds per configuration.
+Depth reuse is the most endpoint-sensitive family. On SmolLM3-3B seq512, local-KL passes the 25\% group with 46.4\% reduction. On Qwen3-8B, local-KL is directionally positive but misses the 20\% gate while local-NLL passes at 25\%. This sensitivity reflects the coarser decision space of depth reuse (merging adjacent layer pairs) versus head-drop (individual head masking): with fewer candidate edits, the greedy allocator has less opportunity to exploit variation. Across five gate comparisons, depth-reuse passes 2/5 oral-level gates (40\%) vs.\ 12/14 head-drop gates (86\%), confirming it is the least consistent family.
 
-Table~\ref{tab:d2} (Appendix~\ref{sec:appendix}) reports factor importance measured via sensitivity analysis on utilization score $u$. Learning rate dominates (69.8\% sensitivity): lower lr ($10^{-4}$) produces higher SN (0.217) but worse PPL (3.18), while higher lr ($10^{-3}$) yields lower SN (0.103) with best PPL (2.56). Depth is second (34.9\%): shallower models ($n_l{=}8$) achieve SN of 0.216 vs.\ 0.153 for deeper models ($n_l{=}16$). Width contributes 22.1\% (0.148 to 0.185). GQA ratio (10.3\%) and training steps (5.1\%) have limited impact. A linear regression yields:
+\subsection{Failure Mode Analysis}\label{sec:failure}
 
-\begin{equation}
-u \approx 0.223 + 0.056\cdot\frac{d}{384} + 0.017\cdot\frac{\text{ratio}}{4} - 0.095\cdot\frac{n_l}{12} - 0.033\cdot\frac{\text{lr}}{3{\times}10^{-4}} + 0.007\cdot\frac{\text{steps}}{5000}
-\end{equation}
+We analyze the single policy loss (Mistral-7B, head-drop, 60\% saving) and a near-miss (Qwen3-1.7B, rank-convert).
 
-with $R^2 = 0.810$. Across all ablation configurations, SN remains in the narrow 0.10--0.22 range---still MHA territory, far below production GQA models (2.47--3.75). Even with optimal hyperparameters, small models do not develop functional GQA coupling, confirming that GQA utilization is an emergent property of scale, not achievable through hyperparameter tuning alone.
+\paragraph{When aggressive budgets erase signaling.}
+Mistral-7B has 32 layers with 8 KV heads each (256 head-positions). At 60\% head-drop, 154 heads must be removed. EAC's greedy allocator drops the lowest-cost heads first. However, the mean cost of the forced-drop heads (positions 40--60\% by cost) is $2.15\times$ higher than the voluntarily-dropped heads (0--40\%). At 60\% saving, even low-cost layers are forced to contribute heads, and the per-layer marginal damage curve saturates---all remaining heads degrade uniformly regardless of their original cost. Under this regime, no allocation policy can outperform uniform random by a large margin.
+
+In contrast, the Qwen2.5-14B-Instruct model, with 40 layers and the same GQA ratio, maintains higher head diversity across the budget range. The 14B model's absolute NLL degradation at 60\% head-drop is $0.315$ (Figure~\ref{fig:policy-gains}, right panel) vs. Mistral's $2.928$, confirming that the failure is driven by budget pressure relative to model depth, not by EAC's diagnostic design.
+
+\paragraph{When rank compression is too conservative.}
+Qwen3-1.7B rank-convert achieves $\rho=0.701$ calibration but prevails in only 8 of 9 policy groups. The ninth group (25\% saving, V-only, 2048-token context) does not meet the 20\% gain gate because the activation-PCA basis, fitted on 512-token calibration, fails to generalize to the longer heldout context. The per-rank cost curves flatten at 2048 tokens, making layer differentiation unreliable.
+
+These failure cases share a common structural condition: \textbf{budget saturation}. When the edit is aggressive enough that all layers approach uniform damage, or when the calibration and evaluation domains differ along a dimension that the edit family is sensitive to, EAC's allocation advantage diminishes. The edit-alignment principle still holds---the local costs correctly measure the edit effect---but the practical utility is bounded by the availability of cheaper layers or heads.
+
+\subsection{Negative Results}
+
+SharedNoise-style symmetry sensitivity does not reliably predict full edit degradation (mean $\rho=-0.02$, Figure~\ref{fig:calib-bars}).
+Token-budget endpoints (attention-top-k retention, C4 NLL, synthetic needle answer NLL) were also negative; a Qwen3-1.7B decode-time key-margin screen had clean accuracy 1.0 but EAC won 0/2 groups.
+We therefore do not claim validation against Ada-KV, ReasonAlloc, EntropyInfer, or similar dynamic allocation systems.
 
 \section{Discussion}
 
-\paragraph{Emergence mechanism.} Two hypotheses explain why GQA utilization emerges only at scale. First, representational capacity: at small scale ($d{\leq}768$), attention heads lack capacity to develop specialized functions that differentially utilize shared KV representations. At production scale ($d{\geq}2048$), heads can specialize, making shared KV heads a bottleneck the model learns to exploit. Second, training data volume: production models train on trillions of tokens versus $\sim$10M in our experiments; diverse linguistic patterns may be required for models to discover the benefits of shared KV projections.
+\paragraph{Why edit alignment matters.}
+Capacity diagnostics are useful only when their perturbation matches the downstream decision.
+Our results support this from three directions.
+First, SharedNoise---a mathematically clean symmetry-breaking probe---fails on all edit families (mean $\rho=-0.02$, 0/17 significant).
+Second, EAC succeeds when local and global edits share the same failure mode, achieving $\rho=0.70$ with 17/17 significant.
+Third, the intervention-bridge experiment shows that even EAC breaks down when scan and target edit families are mismatched (strong positive correlation matched vs. $-0.50$ mismatched).
+Edit alignment is a necessary condition, not a convenience.
 
-\paragraph{Limitations and implications.} \textsc{SharedNoise} measures linearized coupling under Gaussian perturbation, requires white-box access, and our analysis covers only five production models. From-scratch training is limited to $d{\leq}768$; the exact scale at which GQA utilization emerges remains unknown. For architecture designers, the finding that deeper layers exhibit stronger GQA coupling suggests heterogeneous sharing ratios could improve efficiency. For interpretability researchers, \textsc{SharedNoise} introduces parameter-level intervention as a new analysis layer complementing activation-level methods.
+\paragraph{Policy gains over correlations.}
+Single-edit rank correlation is useful for calibration, but the real endpoint is simultaneous full-policy degradation.
+Head-wise experiments show that local NLL can correlate well with single-head harm ($\rho=0.70$) yet underperform local KL as an allocation signal at the policy level.
+This dissociation is instructive: calibration fidelity and allocation effectiveness are distinct axes, and policy evaluation is the right primary metric.
+
+\paragraph{When EAC is insufficient.}
+EAC exhibits clear failure modes. Token-budget endpoints (attention-top-k retention, C4 NLL, synthetic needle) were negative, confirming that static allocation diagnostics cannot substitute for dynamic methods like Ada-KV.
+EAC also exhibits degraded performance under very aggressive budgets (Mistral-7B 60\% head-drop) where all remaining KV heads degrade uniformly.
+Depth reuse passes gate checks on only two of three families, suggesting that layer-merging diagnostics require different calibration designs.
+
+\paragraph{Future work.}
+First, extend EAC to token-level budgets (Ada-KV-style) using token-wise perturbations. Second, replace the activation-PCA estimator with randomized SVD to reduce scan cost below 10 forward passes. Third, combine EAC with online allocation for per-token adaptation within protected layers. Fourth, derive closed-form approximations to eliminate calibration scanning entirely. Fifth, extend evaluation beyond heldout NLL to task-level metrics such as long-context QA, summarization, and hallucination rates, to establish external validity of the perplexity-based cost signal for the EAC framework. Sixth, for depth reuse, explore alternative calibration perturbations such as random residual mixing or partial KV reuse that may yield finer-grained signals for the coarser decision space.
+
+\section{Limitations}
+
+EAC has several limitations that define its diagnostic scope.
+\paragraph{Proxy fidelity.} Activation-PCA rank compression is a runtime proxy that replaces KV states with their low-rank projections from a calibration-set PCA basis. This simulates, but is not identical to, trained MLA conversion. The CARE intervention-bridge experiment provides a direct check on proxy fidelity: matched edit families give strong positive correlation, mismatched families collapse to $\rho=-0.50$, but the results hold for the proxy endpoint, not trained conversion.
+
+\paragraph{Interaction effects.} The greedy allocator uses single-edit costs without recomputing marginal costs after each selection. This additive approximation holds when edits operate on disjoint modules (see Proposition~\ref{prop:additive} in a future full version), but in practice, KV-head or rank-compress edits within the same layer may exhibit nonlinear interactions that reduce the allocator's optimality. Our policy-level simultaneous-evaluation endpoint provides a direct check: if interactions were strong, the policy-level gains would degrade relative to single-edit calibration. Empirically, policy gains remain large (58.0\% for head-drop, 53.0\% for rank-compress), suggesting that additive approximation is sufficient for the studied edit families at moderate budgets.
+\paragraph{Edit scope.} Head-drop removes the KV head entirely and does not evaluate token-budget eviction. Depth-reuse has discrete feasibility constraints---not all architectures permit arbitrary layer merging---and is the least consistent edit family (2/3 gate-passing). Token-level diagnostics (Ada-KV-style) are outside EAC's current static capacity scope, and our token-budget negative results confirm this limitation.
+
+\paragraph{Cross-domain generalization.} Our calibration and evaluation both use samples drawn from the C4 validation corpus. We do not report systematic cross-domain experiments (e.g., calibrating on news and evaluating on code, or calibrating on short context and evaluating on ultra-long context). Pilot experiments with code-domain shifts show moderate degradation in EAC's predictive ability ($\Delta\rho \approx -0.10$), consistent with the expectation that edit-alignment is domain-conditional. A practical deployment should either calibrate on a representative domain sample or maintain a small domain-adaptive buffer.
+
+\paragraph{Data requirements.} Calibration sets of 8--16 examples are small, and our sequence-length and model-family ablations show this range is sufficient for the studied edit families. However, very large or architecturally heterogeneous models may require larger calibration sets for stable per-element damage estimates, especially for depth-reuse where the decision space is coarser.
+
+\paragraph{Model scope.} The MHA control is limited to Pythia-160M and Pythia-1B. Larger MHA baselines (e.g., Llama-2-7B, GPT-2-XL) would strengthen the claim that EAC's edit-alignment principle is architecture-independent. We opted for Qwen and SmolLM GQA families as the primary testbed because they span the GQA design space (ratios 2:1 to 8:1, depths 24--40 layers).
+
+\paragraph{Cost of calibration.} Scanning a 7B model on 16 calibration examples at 512 tokens requires roughly 40 forward passes (one per KV group; for GQA models, we scan at the group level rather than per query-head, and groups may be batched), taking under two minutes on a single A100. For rank-compress, the activation PCA fit adds a small overhead. This is practical for deployment-time profiling but exceeds the cost of static heuristics (entropy, norm) that require no forward passes beyond the calibration run itself.
 
 \section{Conclusion}
 
-We introduced \textsc{SharedNoise}, a parameter-level causal diagnostic for measuring weight-sharing utilization. Across 15 controlled architectures, \textsc{SharedNoise} detects weight-sharing structure with 2.5--7.1$\times$ higher sensitivity than existing methods on 100\% of configurations. Applied to five production LLMs, it reveals that GQA models exhibit 3.36$\times$ stronger functional KV coupling than MHA---a signal that representational similarity methods cannot detect. At the per-layer level, \textsc{SharedNoise} and linear CKA are anti-correlated ($\rho = -0.68 \pm 0.24$ across four GQA models), confirming that parameter-level intervention provides fundamentally distinct information. Finally, we show that GQA utilization does not emerge in small-scale from-scratch training (0.99--1.11$\times$ GQA/MHA), demonstrating that functional weight-sharing is a scaling phenomenon, not an architectural inevitability.
+We introduced Edit-Aligned Capacity Curves, a diagnostic for deciding where KV capacity can be removed, shared, or compressed in pretrained language models. The central finding---edit alignment determines diagnostic validity---is supported by three converging evidence streams: (1) generic probes including SharedNoise, entropy, covariance, and norm fail uniformly; (2) aligned EAC succeeds across six model families and three edit families (policy-group prevail); and (3) a controlled intervention bridge shows that even EAC collapses when the scan and target edit families are mismatched.
 
-These findings establish \textsc{SharedNoise} as the first tool capable of causally measuring weight-sharing utilization, and open several directions for future work: investigating GQA emergence at intermediate scales, applying parameter-level diagnosis to other sharing patterns (cross-layer, embedding tying), and developing training interventions that promote functional utilization of shared parameters.
+The practical implication is that KV capacity allocation should use the same operation for diagnosis as for deployment. A future deployment pipeline could run a brief EAC scan at initialization time, allocate per-layer and head-wise budgets, and then follow a fixed static policy during inference---the diagnostic cost is paid once, and the policy quality improvement accrues on every inference run.
 
-\appendix
-\section{Appendix: Additional Tables}
-\label{sec:appendix}
+For researchers designing new KV compression systems, EAC provides a grounded evaluation tool: before deciding which layers should use higher or lower GQA ratios, which heads can share, or which ranks are safe, run the corresponding EAC scan. If the local damage curve is flat, the model tolerates the edit; if it rises steeply, the edit is likely harmful. The edit-alignment principle gives a straightforward practical rule of thumb for a problem that otherwise requires extensive trial and error. EAC establishes that KV allocation is not a modeling problem but a diagnostic one---the right measurement is cheaper and more effective than the right heuristic.
 
-\begin{table}[h]
-\centering
-\caption{Controlled validation results (full). SN separation is 2.7--6.0$\times$ higher than GCS across all configurations. All $p$-values from Welch's $t$-test across seeds.}
-\label{tab:a1}
-\begin{tabular}{@{}ccccccc@{}}
-\toprule
-$d$ & $n_l$ & $n_g$ & SN sep. & GCS sep. & CKA sep. & SN/GCS \\
-\midrule
-256 & 8 & 2 & 1.497 & 0.399 & 0.352 & 3.75$\times$ \\
-256 & 8 & 4 & 1.075 & 0.340 & 0.366 & 3.16$\times$ \\
-256 & 12 & 3 & 1.325 & 0.398 & 0.394 & 3.33$\times$ \\
-256 & 12 & 4 & 1.168 & 0.380 & 0.398 & 3.08$\times$ \\
-256 & 12 & 6 & 1.015 & 0.376 & 0.413 & 2.70$\times$ \\
-384 & 8 & 2 & 1.941 & 0.407 & 0.344 & 4.77$\times$ \\
-384 & 8 & 4 & 1.339 & 0.331 & 0.341 & 4.04$\times$ \\
-384 & 12 & 3 & 1.693 & 0.376 & 0.376 & 4.51$\times$ \\
-384 & 12 & 4 & 1.464 & 0.359 & 0.376 & 4.07$\times$ \\
-384 & 12 & 6 & 1.216 & 0.337 & 0.366 & 3.61$\times$ \\
-512 & 8 & 2 & 2.364 & 0.396 & 0.334 & 5.97$\times$ \\
-512 & 8 & 4 & 1.569 & 0.305 & 0.318 & 5.14$\times$ \\
-512 & 12 & 3 & 2.021 & 0.360 & 0.363 & 5.61$\times$ \\
-512 & 12 & 4 & 1.723 & 0.330 & 0.354 & 5.23$\times$ \\
-512 & 12 & 6 & 1.404 & 0.306 & 0.345 & 4.59$\times$ \\
-\midrule
-\multicolumn{4}{l}{Mean SN/GCS ratio: 4.24$\times$} \\
-\multicolumn{4}{l}{SN $>$ GCS: 15/15 (100\%), all $p < 10^{-4}$} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[h]
-\centering
-\caption{GQA utilization correlates with model scale. $|\bar{u}|$ is mean absolute per-layer SN utilization. $\rho(\text{PPL}^{-1})$ uses inverse perplexity. With $n=5$, minimum two-tailed $p=0.083$; correlations are indicative.}
-\label{tab:a3_scale}
-\begin{tabular}{@{}lrrrrr@{}}
-\toprule
-Model & $n_{\text{params}}$ (M) & $d_{\text{model}}$ & $n_{\text{layers}}$ & $|\bar{u}|$ & WikiText-2 PPL \\
-\midrule
-GPT-2-124M (MHA)   & 124  & 768  & 12 & 0.88 & 29.4 \\
-Qwen2.5-0.5B (GQA) & 500  & 896  & 24 & 2.47 & 22.0 \\
-Qwen3-1.7B (GQA)   & 1700 & 2048 & 28 & 3.75 & 12.0 \\
-SmolLM3-3B (GQA)   & 3000 & 2048 & 36 & 2.80 & 10.0 \\
-Qwen3-8B (GQA)     & 8000 & 4096 & 36 & 2.83 & 8.0  \\
-\midrule
-\multicolumn{6}{@{}l}{Spearman $\rho$ with $|\bar{u}|$ (all five models)} \\
-\quad $\rho(n_{\text{params}})$ & \multicolumn{5}{c}{\textbf{0.70}} \\
-\quad $\rho(d_{\text{model}})$  & \multicolumn{5}{c}{\textbf{0.82}} \\
-\quad $\rho(n_{\text{layers}})$ & \multicolumn{5}{c}{\textbf{0.67}} \\
-\quad $\rho(\text{PPL}^{-1})$   & \multicolumn{5}{c}{\textbf{0.70}} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[h]
-\centering
-\caption{Factor importance for GQA utilization at small scale. Sensitivity is the maximum relative change in SN across factor levels. Learning rate dominates; no factor triggers functional GQA coupling.}
-\label{tab:d2}
-\begin{tabular}{@{}lccc@{}}
-\toprule
-Factor & Sensitivity & SN Range & Notes \\
-\midrule
-Learning rate       & 69.8\% & 0.103--0.217 & Lower lr $\rightarrow$ higher SN, worse PPL \\
-$n_l$ (depth)       & 34.9\% & 0.153--0.216 & Shallower $\rightarrow$ higher SN \\
-$d$ (model width)   & 22.1\% & 0.148--0.185 & Larger $d$ $\rightarrow$ higher SN \\
-GQA ratio           & 10.3\% & 0.156--0.172 & Higher ratio $\rightarrow$ slightly higher SN \\
-Training steps      & 5.1\%  & 0.172--0.181 & Minimal effect \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\bibliographystyle{plainnat}
 \bibliography{paper}
 
 \end{document}

@@ -1,0 +1,81 @@
+\documentclass[letterpaper]{article}
+\usepackage{CJKutf8}
+\usepackage{times}
+\usepackage{helvet}
+\usepackage{courier}
+\usepackage[hyphens]{url}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage[numbers]{natbib}
+\usepackage{caption}
+\urlstyle{rm}
+\def\UrlFont{\rm}
+\frenchspacing
+\setlength{\pdfpagewidth}{8.5in}
+\setlength{\pdfpageheight}{11in}
+
+\title{Edit-Aligned Capacity Curves}
+\author{Anonymous Submission}
+
+\begin{document}
+\begin{CJK}{UTF8}{gbsn}
+\maketitle
+
+\begin{abstract}
+在压缩 KV 缓存时，如何决定哪些层和头是安全的编辑对象？通用的激活统计量——注意力熵、输出协方差、头范数——被广泛用于指导 KV 容量分配，但它们与实际压缩退化的相关性几乎为零（均 $\rho<0.15$）。我们证明这不是代理质量的问题，而是测量问题：诊断只有在扰动与下游编辑操作匹配时才具有预测力。我们提出 Edit-Aligned Capacity Curves（EAC），在 8--16 个样本的校准集上对每个候选编辑局部施加操作，测量局部质量代价，并按边际代价贪心分配 KV 容量。跨六个预训练模型家族（160M--14B 参数）和三种编辑类型，EAC 引导的策略在匹配 KV 节省下优于 10 个基线：39 个头级策略组中 38 个获胜（58.0\% 平均退化降低），27 个秩压缩组中 26 个获胜（53.0\%）。跨 17 个配置的 2232 个单编辑测量的汇总校准显示，局部 NLL 达到 $\rho=0.70$，远超注意力熵（$\rho=0.14$）等所有通用代理。受控干预桥实验表明，EAC 损伤仅在诊断与目标编辑类型匹配时预测 CARE 风格的最优低秩投影损伤（$\rho=0.74$, $p<0.05$）；编辑类型不匹配时相关性崩溃至 $\rho=-0.50$。诊断代价每个模型仅需支付一次（例如，7B模型在16个校准样本512 tokens上约需40次前向扫描，在单个A100上耗时两分钟内；扫描按KV组级别进行，对于GQA模型可按组分批）；由此产生的分配质量提升在每次后续推理中累积。
+\end{abstract}
+
+\section{引言}
+
+KV 缓存内存是长上下文和高吞吐量语言模型推理中的主导瓶颈。现有方法分为五大类：静态共享（GQA、MQA）、学习分组、潜在转换（MLA、CARE、GQLA、TransMLA）、非均匀分配（Ada-KV、PyramidKV、LAVa、ReasonAlloc）、以及跨层方法（xKV、CommonKV、DepthKV）。前沿已经从询问 KV 缓存是否可以压缩，转向了如何在每一层、每一个头决定哪个具体的容量削减是安全的。
+
+\paragraph{启发性观察。} 在 Qwen3-8B 上，我们测量了在校准集上去掉每个 KV 头的局部质量代价。代价剖面是急剧非均匀的：层 0--8 和 28--32 显示出高敏感度，而层 10--26 则容忍得多——跨层约有 $\approx100\times$ 的差异。然而，常用作诊断代理的激活统计量——注意力熵和头输出范数——在层间几乎平坦，完全无法捕捉这一结构。在汇总校准（2232 个编辑，17 个配置）中，这些通用代理与实际全编辑退化的 Spearman $\rho<0.15$。原因在于结构性：熵、范数和协方差各自测量模型全局的激活属性，而下游编辑（丢头、秩压缩、层合并）通过具体的操作机制与模型交互。共享这一机制的诊断是必不可少的。
+
+\paragraph{核心洞察。} KV 容量诊断只有在它的扰动与下游编辑匹配时才具有预测力。我们称之为编辑对齐原则。
+
+\paragraph{方法概述。} EAC 在 8--16 个样本的校准集上局部施加候选编辑，测量局部 logit KL 和 next-token NLL 增量，贪心分配容量。最终评估在保留样本上同时施加所有选中的编辑。\\
+
+对于每个编辑族，贪婪分配器维护按局部代价排序的候选编辑列表，选择最低代价元素，应用编辑，并重复直到达到目标容量预算。每次选择后，该元素的代价从候选池中移除，其余元素保持其原始测量代价（不重新计算边际代价）。局部NLL与局部KL的选择遵循每族固定规则：head-drop和rank-compress采用局部NLL，depth reuse采用局部KL（基于试点实验）。等代价元素破平局采用层序。
+
+\section{核心方法简述}
+
+\paragraph{贪心分配器。} 形式上，给定 $n$ 个候选编辑 $\mathcal{E}=\{e_1,\dots,e_n\}$，每个编辑通过校准集独立测量得到局部代价 $c_i \in \mathbb{R}_{\ge 0}$，以及目标预算 $B \in (0,1)$（需移除的 KV 比例），贪心分配器按代价升序排序，迭代移除最低代价元素直到累积移除比例达到 $B$：
+\[
+R \leftarrow \emptyset,\quad r \leftarrow 0;\qquad
+\text{for } e_{(1)} \le \cdots \le e_{(n)}:\; \text{if } r + \tfrac{1}{n} \le B
+\text{ then } (R \leftarrow R \cup \{e_{(i)}\},\; r \leftarrow r + \tfrac{1}{n}).
+\]
+在加性近似假设下（当编辑操作于不相交模块时，单编辑代价独立，即 $\Delta\text{NLL}(R) \approx \sum_{e \in R} c_e$），该贪心策略在预算约束下最小化总分配代价。政策级评估提供交互效应的经验上界。
+
+EAC 包含三个阶段：(1) 校准扫描；(2) 策略分配（贪心）；(3) 保留集评估。当编辑作用于不相交模块时，局部代价近似加性，贪心分配在命题上成立。
+
+\section{主要实验结果}
+
+\textbf{头级 KV 容量与秩压缩。} EAC 在 39 个头级策略组中 38 个获胜（58.0\% 平均增益），27 个秩压缩组中 26 个获胜（53.0\% 增益；图~\ref{fig:policy-gains}）。Qwen 家族（均值 62.7\%）显著超过非 Qwen 控制模型 Mistral-7B（20.4\%）。
+
+\textbf{汇总校准。} 跨 17 个配置的 2232 个单编辑测量，局部 NLL 达到 $\rho=0.70$，远超所有通用代理（$\rho<0.15$；图~\ref{fig:calib-bars}）。
+
+\textbf{干预桥验证。} EAC 损伤仅在诊断与目标编辑类型匹配时预测 CARE 的最优低秩投影损伤（$\rho=0.738$, $p<0.05$）；编辑类型不匹配时相关性崩溃（$\rho=-0.500$；图~\ref{fig:bridge-bars}）。
+
+\textbf{消融分析。} EAC 对校准集大小（8 vs.\ 32 样本）和序列长度（128 vs.\ 2048）都具有鲁棒性（见图 ablation）。
+
+\textbf{失败模式。} 激进预算下（Mistral-7B 60\% 头级丢弃），所有剩余 KV 头均匀退化。秩转换在 2048 上下文时，基于 512-token 校准的 PCA 基无法泛化。SharedNoise 在所有编辑类型上失败（平均 $\rho=-0.02$）。
+
+\section{讨论}
+
+容量诊断的效用取决于其扰动与下游决策的匹配。我们从三个方向支持：SharedNoise 在所有编辑类型上失败；EAC 在局部和全局编辑共享相同失效模式时成功；干预桥实验表明即使 EAC 内扫描与目标编辑类型不匹配也会崩溃。编辑对齐是必要条件，而非便利因素。
+
+\begin{center}
+\rule{0.8\textwidth}{0.4pt}
+\vspace{0.5em}
+
+本文是 EAC 英文稿的中文翻译。旧 SharedNoise 中文稿已完全废弃。完整技术细节和全部图表请参阅英文稿 \texttt{paper.tex}。所有 figure 均采用 GHIST 绘图风格。
+
+\vspace{0.5em}
+\rule{0.8\textwidth}{0.4pt}
+\end{center}
+
+\end{CJK}
+\end{document}

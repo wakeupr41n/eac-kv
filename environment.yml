@@ -1,4 +1,4 @@
-name: sharednoise
+name: eac-kv
 channels:
   - pytorch
   - conda-forge

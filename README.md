@@ -1,154 +1,172 @@
-# SharedNoise: A Parameter-Level Causal Diagnostic for Weight-Sharing Utilization
+# EAC: Edit-Aligned Capacity Curves
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-green.svg)]()
-[![R 4.0+](https://img.shields.io/badge/R-4.0%2B-blueviolet.svg)]()
-[![AAAI 2026](https://img.shields.io/badge/AAAI-2026-blue)]()
-
-Official repository for **SharedNoise**, a Pearl L2 (interventional) causal diagnostic that measures weight-sharing utilization through parameter-level noise injection.
-
-> **Paper**: [arXiv link TBD] | [中文版](paper_zh.pdf) | [代码](https://github.com/wakeupr41n/sharednoise)
+Official code for *"Edit-Aligned Capacity Curves: Local Edit Interventions Predict Global KV Compression Safety"*.
 
 ## Overview
 
-All major LLMs use weight sharing — Grouped-Query Attention (GQA), cross-layer sharing, embedding tying — but **no method exists to check whether models actually *use* their shared parameters**. SharedNoise fills this gap by injecting identical vs. independent Gaussian noise into shared weights and isolating the causal contribution of weight sharing at the **parameter level**.
+EAC is a diagnostic method for deciding which layers and heads of a pretrained language model tolerate KV cache reduction. The core principle is **edit alignment**: a diagnostic is predictive only when its perturbation matches the downstream edit operation. EAC applies each candidate edit locally on 8–16 calibration examples, measures the local quality cost, and greedily allocates capacity by marginal cost.
 
-### Key Results
-
-1. **SharedNoise outperforms baselines**: Across 15 controlled architectures, SN detects weight-sharing structure with 2.7–6.0× higher sensitivity than GCS and 2.5–7.1× higher than linear CKA (100% of configurations, p < 10⁻⁴).
-
-2. **GQA creates 3.36× stronger KV coupling than MHA** in production LLMs, a signal that CKA cannot distinguish (GQA 0.873 vs. MHA 0.825).
-
-3. **SN and CKA are anti-correlated** at the per-layer level (ρ = −0.68 ± 0.24 across four GQA models): parameter-level intervention captures information invisible to representational similarity.
-
-4. **GQA utilization is emergent at scale**: Small models (d ≤ 768, 10K steps) show no GQA advantage (0.99–1.11×), while production models (0.5–8B) show 3.36×. Functional weight-sharing is not an architectural inevitability.
-
-## Quick Start
+## Installation
 
 ```bash
-# Install Python dependencies
-pip install -r requirements.txt
-
-# Install R dependencies (for figures)
-Rscript -e 'install.packages(c("ggplot2","patchwork","dplyr","tidyr","jsonlite","scales","cowplot"), repos="https://cloud.r-project.org")'
-
-# Quick A1 validation (~2 GPU-min)
-python experiments/a1_arch_sweep.py --quick
+git clone <repo-url>
+cd eac-kv
+pip install -e .
 ```
-
-## Reproducing Experiments
-
-### 1. Prepare Data
-
-```bash
-python experiments/prepare_data.py   # Tokenize WikiText-2
-export DATA_DIR=$(pwd)/data          # Set data path
-```
-
-Models are auto-downloaded from HuggingFace: GPT-2, Qwen2.5-0.5B, Qwen3-1.7B, SmolLM3-3B, Qwen3-8B.
-
-### 2. Run Experiments
-
-```bash
-# Full reproduction (~42 GPU-hours on RTX 4090)
-bash run_all.sh
-
-# Quick verification (~1 GPU-hour)
-bash run_all.sh --quick
-
-# Or run individually:
-python experiments/a1_arch_sweep.py                                    # A1 (~3h)
-python experiments/a2_gqa_diagnosis.py --models gpt2 qwen05 qwen17 smollm3 qwen8b  # A2 (~4h)
-python experiments/a3_analysis.py                                      # A3 (<1min)
-python experiments/d1_training_dynamics.py                             # D1 (~15h)
-python experiments/d2_ablation.py                                      # D2 (~20h)
-```
-
-### 3. Generate Figures
-
-```bash
-bash scripts/generate_figures.sh
-# Fig 1: Python (matplotlib + scienceplots)
-# Figs 2-4: R (ggplot2 + patchwork)
-```
-
-### 4. Compile Paper
-
-```bash
-cd paper
-pdflatex paper.tex && bibtex paper && pdflatex paper.tex && pdflatex paper.tex  # English
-xelatex paper_zh.tex && xelatex paper_zh.tex                                      # Chinese
-```
-
-### Expected Results
-
-| File | Key Metric | Value |
-|------|-----------|-------|
-| `a1_arch_sweep.json` | SN > GCS rate | 100% (15/15) |
-| `a2_gqa_diagnosis.json` | GQA/MHA \|\ū_l\| ratio | 3.36× |
-| `a3_analysis.json` | SN-CKA per-layer ρ | −0.68 ± 0.24 |
-| `d1_training_dynamics.json` | GQA/MHA at small scale | 0.99–1.11× |
-| `d2_ablation.json` | Top sensitivity factor | learning rate (69.8%) |
 
 ## Repository Structure
 
 ```
-├── experiments/           # All experiment scripts (A1-D2)
-│   ├── utils.py           # Shared: data, SN, CKA, PPL
-│   ├── figures.py         # Fig 1 method diagram (Python)
-│   ├── figures.R          # Figs 2-4 results (R ggplot2)
-│   ├── a1_arch_sweep.py   # A1: Cross-architecture validation
-│   ├── a2_gqa_diagnosis.py # A2: Production GQA diagnosis
-│   ├── a3_analysis.py     # A3: Utilization analysis
-│   ├── d1_training_dynamics.py # D1: Training dynamics
-│   └── d2_ablation.py     # D2: Ablation study
-├── paper/                 # LaTeX source + compiled PDFs
-├── figures/               # Publication-quality figures (PDF)
-├── results/               # Experiment outputs (JSON)
-├── scripts/               # Helper scripts
-├── archive/               # Legacy experiments (not part of submission)
-├── run_all.sh             # One-command reproduction
-├── requirements.txt       # Pinned Python dependencies
-├── environment.yml        # Conda environment
-├── Dockerfile             # Reproducible container
-├── CITATION.cff           # Citation metadata
-└── LICENSE                # MIT
+eac-kv/
+├── src/eac/                        # Core library (reusable package)
+│   ├── metrics.py                  # SharedNoise metrics (energy-matched CKA, bootstrap)
+│   ├── capacity.py                 # EAC budget computation & allocation logic
+│   ├── measure.py                  # HuggingFace model loading & SN measurement
+│   ├── edits.py                    # KV edit execution engine (head-drop, rank, depth, etc.)
+│   ├── scan.py                     # EAC calibration scan pipeline
+│   ├── policy.py                   # Greedy policy allocation & evaluation
+│   ├── longbench.py                # LongBench data loading utilities
+│   └── pre_eac.py                  # Pre-EAC shared utilities (WikiText, PPL)
+│
+├── experiments/                    # Experiment scripts
+│   ├── pre_eac/                    # Pre-EAC validation experiments
+│   │   ├── arch_sweep.py           # Cross-architecture SN validation
+│   │   ├── gqa_diagnosis.py        # Production-model GQA utilization
+│   │   ├── gqa_analysis.py         # Post-hoc GQA analysis
+│   │   ├── training_dynamics.py    # Training dynamics study
+│   │   ├── ablation.py             # GQA utilization determinants
+│   │   ├── metric_sanity.py        # Toy-model SN-diff sanity checks
+│   │   ├── controlled.py           # Simulated sharing structure recovery
+│   │   ├── matched_causal.py       # Causal simulator validation
+│   │   ├── production.py           # Production SN diagnosis
+│   │   ├── architecture.py         # SN-guided architecture decisions
+│   │   ├── related_methods.py      # Related method families
+│   │   └── robustness.py           # Robustness statistics
+│   ├── capacity/                   # KV capacity experiments
+│   │   ├── scan_longbench.py       # EAC scan on LongBench tasks
+│   │   ├── eval_longbench.py       # Policy evaluation on LongBench
+│   │   ├── scan_niah.py            # EAC scan on NIAH tasks
+│   │   ├── eval_niah.py            # Policy evaluation on NIAH
+│   │   ├── head_scan.py            # Head-wise EAC scan
+│   │   ├── head_policy.py          # Head-wise policy allocation
+│   │   ├── token_scan.py           # Token-budget EAC scan
+│   │   ├── token_policy.py         # Token-budget policy
+│   │   └── sanity.py               # CPU sanity checks
+│   ├── cross_method/               # Cross-method validation (EAC vs CARE/MLA bridge)
+│   │   ├── bridge.py               # EAC ↔ CARE/MLA bridge
+│   │   └── vs_adakv.py             # AdaKV comparison
+│   ├── analysis/                   # Analysis & visualization
+│   │   ├── kv_capacity.py          # Core EAC analysis
+│   │   ├── e4_predictors.py        # Predictor correlation analysis
+│   │   ├── figures.py              # Publication-quality figures
+│   │   └── paper_figures.py        # Paper figure pipeline
+│   └── scripts/                    # GPU deployment scripts
+│       ├── deploy_all.sh
+│       ├── remote_deploy.sh
+│       ├── run_kvsculpt_compare.sh
+│       └── run_longbench_extended.sh
+│
+├── scripts/                        # Helper scripts
+│   ├── run_a1.sh ... run_d2.sh     # Experiment launchers
+│   ├── run_redesign.sh             # Full redesign pipeline
+│   ├── generate_figures.sh         # Figure generation
+│   ├── compile_paper_evidence.py   # Paper evidence compilation
+│   └── preflight_gpu.py            # GPU readiness check
+│
+├── tests/                          # Unit & integration tests
+├── paper/                          # LaTeX source (AAAI format)
+│   ├── paper.tex                   # Main manuscript
+│   ├── paper_chinese_summary.tex   # Chinese summary
+│   ├── paper.bib                   # Bibliography
+│   ├── figures/                    # Paper figures (PDF)
+│   ├── supplementary/              # Supplementary materials
+│   └── build.sh                    # Build script
+│
+├── archive/                        # Archived legacy code
+│   └── eac_sota_bridge/            # Earlier cross-method bridge versions (v2–v4)
+│
+├── pyproject.toml                  # Modern Python packaging
+├── Makefile                        # Single-command reproduction
+├── setup.py                        # Thin setup wrapper
+├── requirements.txt                # Python dependencies (pinned)
+├── environment.yml                 # Conda environment
+├── Dockerfile                      # Docker environment
+├── CITATION.cff                    # Citation metadata
+└── LICENSE
 ```
 
-## Reproducibility
+## Quick Start: Reproduce Paper Results
 
-| Parameter | Value |
-|-----------|-------|
-| Random seeds | 42, 123, 456 |
-| Optimizer | AdamW (lr = 3×10⁻⁴) |
-| SN noise σ | 0.05 (tested: 0.01, 0.05, 0.10) |
-| Training steps (A1) | 3,000 |
-| Training steps (D1) | 10,000 |
-| Batch size | 16 |
-| Sequence length | 128 |
-| Head dimension | 64 |
+### Using Makefile
 
-### Computing Infrastructure
+```bash
+make test          # Run tests
+make scan          # Run EAC calibration scan
+make policy        # Build policy from scan
+make figures       # Generate paper figures
+make paper         # Build paper PDF
+```
 
-| Resource | Specification |
-|----------|--------------|
-| GPU | RTX 4090 (24GB) |
-| CUDA | 12.4 |
-| PyTorch | 2.4.0 |
-| Python | 3.10 |
-| R | 4.6.0 |
+### 1. Run EAC calibration scan (C4, Qwen3-8B, 40% head-drop)
+```bash
+python -m eac.scan \
+  --model qwen8b --text-file mistral_c4_40.txt \
+  --max-examples 16 --max-length 512 \
+  --output results/scan.json
+```
+
+### 2. Build policy from scan
+```bash
+python -m eac.policy \
+  --scan results/scan.json \
+  --budget 0.4 --edit-family head-drop \
+  --output results/policy.json
+```
+
+### 3. Run full experiment suite (GPU required)
+```bash
+ssh <user>@<gpu-host> 'bash -s' < experiments/scripts/deploy_all.sh
+```
+
+## Key Files Reference
+
+| File | Category | Description |
+|------|----------|-------------|
+| `src/eac/capacity.py` | Core | Edit families, budget computation, allocation logic |
+| `src/eac/scan.py` | Core | Main EAC scan pipeline (calibration) |
+| `src/eac/policy.py` | Core | Greedy policy allocation and evaluation |
+| `src/eac/measure.py` | Core | HuggingFace model loading, SharedNoise measurement |
+| `src/eac/edits.py` | Core | Head-level KV edits (drop, share, rank, reuse) |
+| `src/eac/metrics.py` | Core | Energy-matched CKA, spectral metrics |
+| `src/eac/longbench.py` | Core | LongBench data loaders from HuggingFace |
+| `experiments/capacity/scan_longbench.py` | Pipeline | EAC scan on real LongBench tasks |
+| `experiments/capacity/eval_longbench.py` | Pipeline | Policy evaluation on LongBench |
+| `experiments/analysis/figures.py` | Viz | Paper figure generation |
+
+## Model Keys
+
+| Key | Model | Attention |
+|-----|-------|-----------|
+| `pythia160` | Pythia-160M | MHA |
+| `pythia1b` | Pythia-1B | MHA |
+| `qwen17` | Qwen3-1.7B | GQA (4:1) |
+| `qwen8b` | Qwen3-8B | GQA (4:1) |
+| `smollm3` | SmolLM3-3B | GQA (8:1) |
+| `qwen25_14b_inst` | Qwen2.5-14B-Instruct | GQA (2:1) |
+| `mistral7b` | Mistral-7B-v0.3 | GQA (8:1) |
 
 ## Citation
 
-```bibtex
-@inproceedings{sharednoise2026,
-  title     = {SharedNoise: A Parameter-Level Causal Diagnostic for Weight-Sharing Utilization},
-  author    = {Anonymous},
-  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
-  year      = {2026},
+If you use this code, please cite:
+```
+@inproceedings{eac2027,
+  title={Edit-Aligned Capacity Curves: Local Edit Interventions Predict Global KV Compression Safety},
+  author={Anonymous},
+  booktitle={Proceedings of the AAAI Conference on Artificial Intelligence},
+  year={2027}
 }
 ```
 
 ## License
 
-MIT — see [LICENSE](LICENSE). WikiText-2 is CC BY-SA 4.0. Models retain their original licenses.
+See [LICENSE](LICENSE).

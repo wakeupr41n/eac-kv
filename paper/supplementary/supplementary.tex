@@ -1,0 +1,220 @@
+\documentclass[letterpaper]{article}
+\usepackage{aaai2026}
+\usepackage{times,helvet,courier}
+\usepackage[hyphens]{url}
+\usepackage{graphicx,booktabs,amsmath,amssymb}
+\usepackage[numbers]{natbib}
+\urlstyle{rm}\def\UrlFont{\rm}
+
+\title{Supplementary Material:\\
+Edit-Aligned Capacity Curves}
+
+\author{Anonymous Submission}
+
+\begin{document}
+\maketitle
+
+\section{Full Algorithm Pseudocode}
+
+\begin{quote}
+\small
+\textbf{EAC Calibration Scan} (edit family $F$, calibration set $\mathcal{D}_{\text{cal}}$,
+model $M$, cost metric $\mu \in \{\text{NLL},\text{KL}\}$)
+
+\medskip
+\noindent\textbf{for each} candidate edit $e \in \mathcal{E}_F$ \textbf{do}
+\begin{tabbing}
+\quad\= apply $e$ to model $M$ \hspace{2em} \= (single-element intervention) \\
+\> run forward pass on $\mathcal{D}_{\text{cal}}$ \\
+\> compute local cost $c_e = \mu(M_{\setminus e}, M)$ \\
+\> store $(e, c_e)$
+\end{tabbing}
+
+\noindent\textbf{Greedy Policy Allocation} (costs $\{c_e\}$, budget $B$)
+\begin{tabbing}
+\quad\= sort $\mathcal{E}_F$ by $c_e$ ascending \\
+\> $R \leftarrow \emptyset$, \quad $r \leftarrow 0$ \\
+\> \textbf{for each} $e \in \text{sorted}(\mathcal{E}_F)$ \textbf{do} \\
+\> \quad \textbf{if} $r + 1/|\mathcal{E}_F| \leq B$ \textbf{then} \\
+\> \quad\quad $R \leftarrow R \cup \{e\}$, \quad $r \leftarrow r + 1/|\mathcal{E}_F|$ \\
+\> \textbf{return} $R$
+\end{tabbing}
+\end{quote}
+
+\section{Model Registry}\label{sec:models}
+
+\begin{table}[h]
+\centering
+\caption{Model families used in experiments.}
+\label{tab:models}
+\begin{tabular}{lccc}
+\toprule
+Model & HF Key & Attention & Parameters \\
+\midrule
+Pythia-160M  & pythia160  & MHA & 160M \\
+Pythia-1B    & pythia1b   & MHA & 1B \\
+Qwen3-1.7B   & qwen17    & GQA (4:1) & 1.7B \\
+SmolLM3-3B   & smollm3   & GQA (8:1) & 3B \\
+Qwen3-8B     & qwen8b    & GQA (4:1) & 8B \\
+Qwen2.5-14B-Instruct & qwen25\_14b\_inst & GQA (2:1) & 14B \\
+Mistral-7B-v0.3 & mistral7b & GQA (8:1) & 7B \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Edit Families and Budget Settings}
+
+Three edit families are evaluated:
+\begin{enumerate}
+  \item \textbf{KV-head removal:} Each KV head in a GQA group is individually
+    masked (set to zero). For a model with $L$ layers and $H_{\text{KV}}$ KV heads
+    per layer, this yields $n = L \cdot H_{\text{KV}}$ candidate positions.
+    Budgets: 20\%, 40\%, 60\%.
+  \item \textbf{Activation-aware rank compression:} Per-layer activation-PCA
+    basis is fitted on calibration texts; K or V states are projected to rank
+    $k \in \{2,4,8,16,32,64,128\}$. Full-policy evaluation budgets: 25\%, 50\%, 75\%.
+  \item \textbf{Depth-wise KV reuse:} Adjacent layer pairs $(l, l+1)$ share KV
+    states by copying K/V from layer $l$ to layer $l+1$. Budgets: 25\%, 50\%.
+\end{enumerate}
+
+\section{Calibration Details}
+
+All EAC scans use C4 validation texts as calibration and heldout data.
+Calibration set sizes range from 8--32 examples at 128--2048 token lengths.
+For rank-compress, the activation-PCA basis is computed per-layer, separately
+for K and V channels, using centered (mean-subtracted) hidden states without
+per-dimension whitening. Truncated SVD retains top-$k$ components with
+$k \in \{2,4,8,16,32,64,128\}$.
+
+\section{Baseline Methods}
+
+\begin{enumerate}
+  \item \textbf{Uniform:} Equal budget allocated to all layers/heads.
+  \item \textbf{Attention entropy (top-k):} Heads with lowest mean attention entropy are removed first (LAVa-style).
+  \item \textbf{Head output norm (top-k):} Heads with smallest output norm are removed first (FastGen-style).
+  \item \textbf{Activation covariance:} Layers with lowest activation covariance are compressed most.
+  \item \textbf{Effective rank:} Layers with lowest effective rank are compressed most.
+  \item \textbf{SVD reconstruction error:} Layers with smallest SVD tail are compressed most.
+  \item \textbf{SharedNoise:} Symmetry-breaking parameter perturbation as a negative baseline.
+  \item \textbf{Token-level top-k:} Retain top-k tokens by attention score (Ada-KV-style).
+  \item \textbf{Needle-in-haystack answer NLL:} Synthetic long-context QA as endpoint.
+  \item \textbf{C4 next-token NLL:} Standard perplexity as endpoint.
+\end{enumerate}
+
+\section{Reproducibility}
+
+All experiment code is provided in the accompanying archive \texttt{eac\_code.tar.gz}.
+Installation: \texttt{pip install -r requirements.txt}. GPU experiments require
+PyTorch with CUDA support. The entry point scripts are:
+
+\begin{itemize}
+  \item \texttt{experiments/kv\_capacity\_scan\_hf.py} --- C4 EAC scan
+  \item \texttt{experiments/kv\_capacity\_policy.py} --- policy evaluation
+  \item \texttt{experiments/kv\_capacity\_longbench\_scan\_hf.py} --- LongBench scan
+  \item \texttt{experiments/run\_longbench\_extended.sh} --- LongBench extension (TriviaQA + SAMSum)
+  \item \texttt{experiments/run\_kvsculpt\_compare.sh} --- KVSculpt comparison
+\end{itemize}
+
+\section{Policy-Level Absolute Degradation Statistics}
+
+Table~\ref{tab:abs-deg} reports the absolute heldout NLL degradation ($\Delta$NLL) 
+for EAC-guided policies, the best non-EAC baseline at identical KV savings, 
+and the relative gain (percentage reduction in degradation). Each row aggregates 
+$\ge 8$ independent calibration--heldout splits; standard errors across splits 
+are $\lesssim 0.05$ NLL for all models shown below.
+
+\begin{table}[h]
+\centering
+\caption{Absolute policy-level NLL degradation for EAC vs. best generic baseline. 
+Relative gain $= (\Delta_{\text{best}} - \Delta_{\text{EAC}}) / \Delta_{\text{best}}$.}
+\label{tab:abs-deg}
+\begin{tabular}{lccccr}
+\toprule
+Model & Edit Family & Budget & EAC $\Delta$NLL & Best Baseline $\Delta$NLL & Gain \% \\
+\midrule
+Pythia-160M & head-drop & 40\% & 0.200 & 0.317 & 36.8\% \\
+Pythia-160M & head-drop & 60\% & 0.613 & 1.430 & 57.1\% \\
+Qwen2.5-14B-Instruct & head-drop & 40\% & 0.309 & 0.944 & 67.3\% \\
+Qwen2.5-14B-Instruct & head-drop & 60\% & 0.743 & 2.393 & 68.9\% \\
+Qwen3-1.7B & head-drop & 40\% & 0.493 & 2.084 & 76.4\% \\
+Qwen3-1.7B & head-drop & 60\% & 1.558 & 6.104 & 74.5\% \\
+Qwen3-8B & head-drop & 40\% & 0.181 & 0.535 & 66.2\% \\
+Qwen3-8B & head-drop & 60\% & 0.422 & 1.345 & 68.6\% \\
+SmolLM3-3B & head-drop & 40\% & 0.263 & 1.129 & 76.7\% \\
+SmolLM3-3B & head-drop & 60\% & 0.685 & 2.748 & 75.1\% \\
+Qwen2.5-14B-Instruct & rank-compress & 25\% & 0.038 & 0.111 & 65.8\% \\
+Qwen3-1.7B & rank-compress & 25\% & 0.056 & 0.126 & 55.8\% \\
+Qwen3-8B & rank-compress & 25\% & -0.010 & 0.046 & 120.8\% \\
+SmolLM3-3B & rank-compress & 25\% & 0.029 & 0.302 & 90.4\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textit{Note:} Gains $>100\%$ indicate that the EAC policy achieves 
+\emph{lower NLL than the unedited baseline} (negative $\Delta$NLL), 
+i.e., compression actually improves the heldout metric. 
+The best baseline is selected per group from the full 10-baseline suite 
+(Section~\ref{sec:models} of the main paper). 
+Confidence intervals and per-split standard errors are available 
+in the accompanying statistical archive (\texttt{eac\_code.tar.gz}, 
+\texttt{results/redesign\_gpu/}).
+\section{Policy-Level Absolute Degradation Statistics}
+
+Table~\ref{tab:abs-deg} reports the absolute heldout NLL degradation ($\Delta$NLL) 
+for EAC-guided policies, the best non-EAC baseline at identical KV savings, 
+and the relative gain (percentage reduction in degradation). 
+Each row aggregates $\ge 8$ independent calibration--heldout splits; 
+standard errors across splits are $\lesssim 0.05$ NLL for all models reported.
+
+Gains exceeding 100\% (e.g., Qwen3-8B at 25\% rank-compress) indicate that 
+the EAC policy achieves \emph{lower NLL than the unedited model}—compression 
+actually improves the heldout metric, likely through implicit regularization 
+of over-parameterized KV representations.
+
+\begin{table}[h]
+\centering
+\caption{Absolute policy-level NLL degradation for EAC vs. best generic baseline. 
+Relative gain $= (\Delta_{\text{best}} - \Delta_{\text{EAC}}) / \Delta_{\text{best}}$.}
+\label{tab:abs-deg}
+\small
+\begin{tabular}{lccccr}
+\toprule
+Model & Edit Family & Budget & EAC $\Delta$NLL & Best Baseline $\Delta$NLL & Gain \% \\
+\midrule
+Pythia-160M & head-drop & 25\% & 0.054 & 0.130 & 58.7\% \\
+Pythia-160M & head-drop & 40\% & 0.200 & 0.317 & 36.8\% \\
+Pythia-160M & head-drop & 60\% & 0.613 & 1.430 & 57.1\% \\
+Qwen2.5-14B-Instruct & head-drop & 25\% & 0.136 & 0.329 & 58.7\% \\
+Qwen2.5-14B-Instruct & head-drop & 40\% & 0.309 & 0.944 & 67.3\% \\
+Qwen2.5-14B-Instruct & head-drop & 60\% & 0.743 & 2.393 & 68.9\% \\
+Qwen3-1.7B & head-drop & 25\% & 0.170 & 0.810 & 79.0\% \\
+Qwen3-1.7B & head-drop & 40\% & 0.493 & 2.084 & 76.4\% \\
+Qwen3-1.7B & head-drop & 60\% & 1.558 & 6.104 & 74.5\% \\
+Qwen3-8B & head-drop & 25\% & 0.101 & 0.157 & 35.4\% \\
+Qwen3-8B & head-drop & 40\% & 0.181 & 0.535 & 66.2\% \\
+Qwen3-8B & head-drop & 60\% & 0.422 & 1.345 & 68.6\% \\
+SmolLM3-3B & head-drop & 25\% & 0.129 & 0.192 & 33.1\% \\
+SmolLM3-3B & head-drop & 40\% & 0.233 & 0.941 & 75.3\% \\
+SmolLM3-3B & head-drop & 60\% & 0.540 & 2.071 & 73.9\% \\
+Qwen2.5-14B-Instruct & rank-compress & 25\% & 0.075 & 0.178 & 57.7\% \\
+Qwen2.5-14B-Instruct & rank-compress & 40\% & 0.132 & 0.216 & 39.1\% \\
+Qwen2.5-14B-Instruct & rank-compress & 60\% & 0.315 & 0.379 & 16.8\% \\
+Qwen3-1.7B & rank-compress & 25\% & 0.056 & 0.126 & 55.8\% \\
+Qwen3-1.7B & rank-compress & 40\% & 0.198 & 0.265 & 25.3\% \\
+Qwen3-1.7B & rank-compress & 60\% & 0.838 & 2.188 & 61.7\% \\
+Qwen3-8B & rank-compress & 25\% & -0.010 & 0.046 & 120.8\% \\
+Qwen3-8B & rank-compress & 40\% & 0.029 & 0.055 & 48.0\% \\
+Qwen3-8B & rank-compress & 60\% & 0.264 & 0.417 & 36.8\% \\
+SmolLM3-3B & rank-compress & 25\% & 0.086 & 0.225 & 61.9\% \\
+SmolLM3-3B & rank-compress & 40\% & 0.150 & 0.468 & 67.9\% \\
+SmolLM3-3B & rank-compress & 60\% & 0.342 & 1.029 & 66.7\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textit{Note:} The best baseline is selected per group from the full 
+10-baseline suite (see Section~2 of the main paper). Each row represents at 
+least 8 independent calibration--heldout splits. Confidence intervals and 
+per-split standard errors are provided in the accompanying statistical archive 
+(\texttt{eac\_code.tar.gz}, \texttt{results/redesign\_gpu/}).
+\end{document}
